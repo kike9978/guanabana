@@ -1,9 +1,12 @@
 import { complete, notifyChange, openDb, settle, STORES, type StoreName } from './db'
 import { runDataMigrations } from './migrations'
+import { MONEY_FIELDS, pesosToCents } from './moneyFields'
 import type { BaseRecord, Transaction } from './types'
 
 const BACKUP_APP = 'guanabana'
-const BACKUP_FORMAT = 1
+/** 1 stored pesos; 2 stores integer centavos. Format 1 files still restore: they are converted when read. */
+const BACKUP_FORMAT = 2
+const PESOS_FORMAT = 1
 const LAST_BACKUP_KEY = 'guanabana:last-backup'
 
 export interface Backup {
@@ -134,7 +137,8 @@ export function validateBackup(value: unknown): Backup {
   if (!backup || backup.app !== BACKUP_APP || typeof backup.stores !== 'object' || backup.stores === null) {
     throw new Error('El archivo no es un respaldo de Guanabana.')
   }
-  if (backup.format !== BACKUP_FORMAT) throw new Error('Este respaldo es de una versión que no se puede leer.')
+  const format: unknown = backup.format
+  if (format !== BACKUP_FORMAT && format !== PESOS_FORMAT) throw new Error('Este respaldo es de una versión que no se puede leer.')
 
   for (const [store, records] of Object.entries(backup.stores)) {
     if (!(STORES as readonly string[]).includes(store)) continue
@@ -152,6 +156,17 @@ export function validateBackup(value: unknown): Backup {
     }
   }
 
+  const inCents = format === PESOS_FORMAT ? withCents(backup as Backup) : (backup as Backup)
+  for (const [store, fields] of Object.entries(MONEY_FIELDS) as [StoreName, string[]][]) {
+    const whole = fields.filter((field) => !field.includes('.') && !field.includes('[') && field !== 'unit_price')
+    for (const row of (inCents.stores[store] ?? []) as unknown as Record<string, unknown>[]) {
+      for (const field of whole) {
+        const value = row[field]
+        if (typeof value === 'number' && !Number.isInteger(value)) damaged(store, `${field} tiene fracciones de centavo`)
+      }
+    }
+  }
+
   const ids = (store: StoreName) => new Set((backup.stores?.[store] ?? []).map((row) => row.uuid))
   const accounts = ids('accounts')
   const cards = ids('credit_cards')
@@ -161,7 +176,16 @@ export function validateBackup(value: unknown): Backup {
     for (const id of [tx.account_id, tx.to_account_id]) if (id && !accounts.has(id)) damaged('transactions', 'cuenta que no existe')
     if (tx.cc_id && !cards.has(tx.cc_id)) damaged('transactions', 'tarjeta que no existe')
   }
-  return backup as Backup
+  return inCents
+}
+
+/** A format 1 backup (pesos) as format 2 (centavos). */
+function withCents(backup: Backup): Backup {
+  const stores: Backup['stores'] = {}
+  for (const [store, rows] of Object.entries(backup.stores) as [StoreName, BaseRecord[]][]) {
+    stores[store] = rows.map((row) => pesosToCents(store, row))
+  }
+  return { ...backup, format: BACKUP_FORMAT, stores }
 }
 
 function parseJson(text: string): unknown {

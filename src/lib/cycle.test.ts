@@ -174,7 +174,7 @@ describe('repeat rules', () => {
 describe('loans', () => {
   test('no-interest schedule splits principal and fixes the last cent', () => {
     const rows = buildSchedule({
-      principal: 1000,
+      principal: 100_000,
       interest: 'none',
       rate_annual: null,
       installment_amount: null,
@@ -182,7 +182,7 @@ describe('loans', () => {
       first_due_date: '2026-01-31',
       installment_count: 3,
     })
-    expect(rows.map((r) => r.amount)).toEqual([333.33, 333.33, 333.34])
+    expect(rows.map((r) => r.amount)).toEqual([33_333, 33_333, 33_334])
     expect(rows.map((r) => r.due_date)).toEqual(['2026-01-31', '2026-02-28', '2026-03-31'])
   })
 

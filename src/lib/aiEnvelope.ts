@@ -1,4 +1,5 @@
 import type { AiTask } from '../db/types'
+import { toCents } from './money'
 
 export const SCHEMA_VERSION = '1.0'
 
@@ -106,6 +107,12 @@ export function asNumber(value: unknown): number | null {
     return Number.isFinite(parsed) ? parsed : null
   }
   return null
+}
+
+/** An amount the model sent in pesos, as centavos. */
+export function asCents(value: unknown): number | null {
+  const pesos = asNumber(value)
+  return pesos === null ? null : toCents(pesos)
 }
 
 export function asString(value: unknown): string | null {

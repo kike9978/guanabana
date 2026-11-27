@@ -36,21 +36,21 @@ export function unassignedIn(account: Account, buckets: SavingsBucket[], moves: 
   return roundMoney(account.current_balance - held)
 }
 
-/** Splits `amount` by weight, in cents. The rounding remainder lands on the heaviest line. Without weight, nothing is split. */
+/** Splits `amount` (centavos) by weight. The rounding remainder lands on the heaviest line. Without weight, nothing is split. */
 export function proportionalSplit(amount: number, weights: { id: string; weight: number }[]): Record<string, number> {
   const positive = weights.filter((row) => row.weight > 0)
   const total = positive.reduce((sum, row) => sum + row.weight, 0)
   const split: Record<string, number> = Object.fromEntries(weights.map((row) => [row.id, 0]))
   if (total <= 0 || amount === 0) return split
-  const cents = Math.round(amount * 100)
+  const cents = roundMoney(amount)
   let assigned = 0
   for (const row of positive) {
     const share = Math.trunc((cents * row.weight) / total)
-    split[row.id] = share / 100
+    split[row.id] = share
     assigned += share
   }
   const heaviest = positive.reduce((best, row) => (row.weight > best.weight ? row : best))
-  split[heaviest.id] = roundMoney(split[heaviest.id] + (cents - assigned) / 100)
+  split[heaviest.id] = split[heaviest.id] + (cents - assigned)
   return split
 }
 
@@ -114,7 +114,7 @@ export function targetPace(bucket: SavingsBucket, balance: number, recurring: Re
   return {
     remaining,
     events,
-    perIncome: remaining > 0 && events > 0 ? Math.ceil((remaining / events) * 100) / 100 : null,
+    perIncome: remaining > 0 && events > 0 ? Math.ceil(remaining / events) : null,
     overdue: remaining > 0 && events === 0,
   }
 }

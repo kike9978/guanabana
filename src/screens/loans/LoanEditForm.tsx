@@ -6,7 +6,7 @@ import type { Loan } from '../../db/types'
 import type { MoneyData } from '../../db/useMoneyData'
 import { formatMoney } from '../../lib/format'
 import { editOpenRows, isInstallmentPaid, loanRows, paidInstallmentIds, summarizeLoan, type RowEdit, type ScheduleProblem } from '../../lib/loans'
-import { parseAmount } from '../../lib/parseAmount'
+import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import { moneySnapshot } from '../../lib/snapshot'
 
 const money = (value: number) => formatMoney(value, 'MXN')
@@ -36,7 +36,7 @@ export function LoanEditForm({ loan, data, onDone }: { loan: Loan; data: MoneyDa
   const edits: Record<string, RowEdit> = Object.fromEntries(
     Object.entries(drafts).map(([uuid, draft]) => [
       uuid,
-      { due_date: draft.due_date, amount: draft.amount === undefined ? undefined : parseAmount(draft.amount) },
+      { due_date: draft.due_date, amount: draft.amount === undefined ? undefined : parseMoney(draft.amount) },
     ]),
   )
   const edit = editOpenRows(loan, open, summary.remaining, edits)
@@ -111,7 +111,7 @@ export function LoanEditForm({ loan, data, onDone }: { loan: Loan; data: MoneyDa
                             className="input mono num"
                             inputMode="decimal"
                             aria-label={`Monto de la cuota ${position}`}
-                            value={drafts[row.uuid]?.amount ?? String(row.amount)}
+                            value={drafts[row.uuid]?.amount ?? moneyInput(row.amount)}
                             onChange={(event) => draft(row.uuid, 'amount', event.target.value)}
                           />
                         )}

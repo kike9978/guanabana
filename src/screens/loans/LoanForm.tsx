@@ -13,7 +13,7 @@ import { buildSchedule, incomePaydayDates, incomePeriodsPerYear, isUnscheduled, 
 import { moneySnapshot } from '../../lib/snapshot'
 import { NEW_LOAN_CHECKPOINTS, newLoanPreview } from '../../lib/loanTimeline'
 import { roundMoney } from '../../lib/money'
-import { parseAmount } from '../../lib/parseAmount'
+import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import { habitualDailySpend } from '../../lib/projection'
 
 const IMPACT_ROWS = 6
@@ -47,7 +47,7 @@ function applyOverrides(rows: ScheduleRow[], overrides: Record<number, RowOverri
     const override = overrides[index]
     if (!override) return row
     const next = { ...row, due_date: override.due_date || row.due_date }
-    const amount = override.amount === undefined ? null : parseAmount(override.amount)
+    const amount = override.amount === undefined ? null : parseMoney(override.amount)
     if (amount === null || interest === 'fixed_rate') return next
     if (interest === 'none') return { ...next, amount, principal_part: amount, interest_part: 0 }
     return { ...next, amount, interest_part: roundMoney(Math.max(0, amount - row.principal_part)) }
@@ -75,11 +75,11 @@ export function LoanForm({ data, onDone }: { data: MoneyData; onDone: () => void
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
-  const principalValue = parseAmount(principal)
+  const principalValue = parseMoney(principal)
   const countValue = Number(count)
   const settledValue = settled.trim() === '' ? 0 : Number(settled)
   const rateValue = rate.trim() === '' ? null : Number(rate)
-  const installmentValue = installment.trim() === '' ? null : parseAmount(installment)
+  const installmentValue = installment.trim() === '' ? null : parseMoney(installment)
   const unscheduled = isUnscheduled({ frequency })
   const scheduleInput = unscheduled
     ? {
@@ -343,7 +343,7 @@ export function LoanForm({ data, onDone }: { data: MoneyData; onDone: () => void
                           className="input mono num"
                           inputMode="decimal"
                           aria-label={`Monto de la cuota ${position + 1}`}
-                          value={activeOverrides[position]?.amount ?? String(row.amount)}
+                          value={activeOverrides[position]?.amount ?? moneyInput(row.amount)}
                           onChange={(event) => override(position, 'amount', event.target.value)}
                         />
                       ) : (

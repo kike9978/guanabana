@@ -8,32 +8,32 @@ import { bucketBalance } from '../../lib/buckets'
 import { categoryOptions } from '../../lib/categories'
 import { todayIso } from '../../lib/dates'
 import { MSI_TERMS } from '../../lib/msi'
-import { parseAmount } from '../../lib/parseAmount'
+import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import { DrawLines } from './parts'
 import { money, MSI_NONE } from './shared'
 
 export function ItemForm({ data, item, items, onDone }: { data: MoneyData; item: PlanItem | null; items: PlanItem[]; onDone: (uuid: string | null) => void }) {
   const [name, setName] = useState(item?.name ?? '')
-  const [amount, setAmount] = useState(item ? String(item.amount) : '')
+  const [amount, setAmount] = useState(item ? moneyInput(item.amount) : '')
   const [when, setWhen] = useState<'date' | 'asap'>(item && !item.target_date ? 'asap' : 'date')
   const [date, setDate] = useState(item?.target_date ?? todayIso())
   const [cardId, setCardId] = useState(item?.payment_method === 'credit_card' ? (item.card_id ?? '') : '')
   const [msiMonths, setMsiMonths] = useState(item?.msi_months ?? MSI_NONE)
   const [categoryId, setCategoryId] = useState(item?.category_id ?? '')
-  const [draws, setDraws] = useState((item?.bucket_draws ?? []).map((d) => ({ bucket_id: d.bucket_id, amount: String(d.amount) })))
+  const [draws, setDraws] = useState((item?.bucket_draws ?? []).map((d) => ({ bucket_id: d.bucket_id, amount: moneyInput(d.amount) })))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const cards = selectable(data.cards, [cardId])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    const value = parseAmount(amount)
+    const value = parseMoney(amount)
     if (!name.trim()) return setError('Ponle nombre a tu deseo.')
     if (value === null || value <= 0) return setError('Escribe un monto mayor a cero.')
     if (when === 'date' && !date) return setError('Elige una fecha o marca lo antes posible.')
     const parsed: BucketDraw[] = []
     for (const draw of draws) {
-      const drawValue = parseAmount(draw.amount || '0')
+      const drawValue = parseMoney(draw.amount || '0')
       if (drawValue === null || drawValue < 0) return setError('Revisa los montos de los apartados.')
       if (drawValue > 0) parsed.push({ bucket_id: draw.bucket_id, amount: drawValue })
     }

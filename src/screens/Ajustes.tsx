@@ -21,23 +21,23 @@ import { StageHeader } from '../components/StageHeader'
 import { updateSettings } from '../db/buckets'
 import type { Settings } from '../db/types'
 import { useMoneyData, type MoneyData } from '../db/useMoneyData'
-import { parseAmount } from '../lib/parseAmount'
+import { moneyInput, parseAmount, parseMoney } from '../lib/parseAmount'
 
 const text = (value: number | null | undefined) => (value === null || value === undefined ? '' : String(value))
 
 function SettingsForm({ settings }: { settings: Settings }) {
-  const [buffer, setBuffer] = useState(text(settings.buffer_mxn))
+  const [buffer, setBuffer] = useState(moneyInput(settings.buffer_mxn))
   const [retirement, setRetirement] = useState(text(Math.round(settings.second_income_rule.retirement_pct * 1000) / 10))
-  const [travel, setTravel] = useState(text(settings.second_income_rule.travel_mxn))
+  const [travel, setTravel] = useState(moneyInput(settings.second_income_rule.travel_mxn))
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    const bufferValue = parseAmount(buffer || '0')
+    const bufferValue = parseMoney(buffer || '0')
     const retirementValue = parseAmount(retirement || '0')
-    const travelValue = parseAmount(travel || '0')
+    const travelValue = parseMoney(travel || '0')
     if (bufferValue === null || bufferValue < 0) return setError('El colchón no puede ser negativo.')
     if (retirementValue === null || retirementValue < 0 || retirementValue > 100) return setError('El porcentaje de retiro va de 0 a 100.')
     if (travelValue === null || travelValue < 0) return setError('Revisa el monto de viajes.')

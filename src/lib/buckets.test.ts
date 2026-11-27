@@ -140,7 +140,7 @@ describe('apartados in a savings account', () => {
 
   test('interest splits by balance in cents and the remainder lands on the largest apartado', () => {
     expect(proportionalSplit(120, [{ id: 'trips', weight: 3000 }, { id: 'car', weight: 1500 }])).toEqual({ trips: 80, car: 40 })
-    expect(proportionalSplit(100, [{ id: 'a', weight: 1 }, { id: 'b', weight: 1 }, { id: 'c', weight: 1 }])).toEqual({ a: 33.34, b: 33.33, c: 33.33 })
+    expect(proportionalSplit(100, [{ id: 'a', weight: 1 }, { id: 'b', weight: 1 }, { id: 'c', weight: 1 }])).toEqual({ a: 34, b: 33, c: 33 })
     expect(proportionalSplit(-90, [{ id: 'a', weight: 2000 }, { id: 'b', weight: 1000 }])).toEqual({ a: -60, b: -30 })
     expect(proportionalSplit(50, [{ id: 'a', weight: 0 }, { id: 'b', weight: 400 }])).toEqual({ a: 0, b: 50 })
     expect(proportionalSplit(50, [{ id: 'a', weight: 0 }])).toEqual({ a: 0 })
@@ -197,7 +197,8 @@ describe('target pace', () => {
     const result = setAsideThisCycle(car, moves, paydays, today)
     expect(result.since.getDate()).toBe(15)
     expect(result.amount).toBe(1200)
-    expect(result.required).toBe(1516.67)
+    // Amounts here are centavos: what is left, split over the paydays ahead, rounded up to a whole centavo.
+    expect(result.required).toBe(1517)
   })
 
   test('no target or no date means no pace', () => {

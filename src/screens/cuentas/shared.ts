@@ -1,6 +1,6 @@
 import { ACCOUNT_TYPE_LABEL, STRATEGY_LABEL } from '../../db/accounts'
 import type { Account, AccountType, CreditCard, PaymentStrategy } from '../../db/types'
-import { type MoneyData } from '../../db/useMoneyData'
+import type { MoneyData } from '../../db/useMoneyData'
 import { formatMoney } from '../../lib/format'
 import { msiPendingByCard } from '../../lib/msi'
 import { computeRealAvailable } from '../../lib/realAvailable'

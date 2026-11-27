@@ -14,7 +14,7 @@ import { formatDate, formatMoney } from '../lib/format'
 import { pickValid } from '../lib/forms'
 import { categoryOptions as categoryOptionsFor } from '../lib/categories'
 import { roundMoney } from '../lib/money'
-import { parseAmount, parseDay } from '../lib/parseAmount'
+import { moneyInput, parseDay, parseMoney } from '../lib/parseAmount'
 import {
   needsStart,
   parseRepeatKey,
@@ -65,7 +65,7 @@ function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: MoneyDa
   const itemKey = item ? repeatKey(item) : null
   const itemWeekday = item && repeatOf(item).frequency === 'weekly' ? weekdayOf(item) : null
   const [name, setName] = useState(item?.name ?? '')
-  const [amount, setAmount] = useState(item?.amount != null ? String(item.amount) : '')
+  const [amount, setAmount] = useState(item?.amount != null ? moneyInput(item.amount) : '')
   const [repeat, setRepeat] = useState<RepeatKey>(itemKey ?? 'm1')
   const [weekday, setWeekday] = useState(String(itemWeekday ?? DEFAULT_WEEKDAY))
   const [day, setDay] = useState(item && item.frequency !== 'once' ? String(item.due_day) : '')
@@ -119,7 +119,7 @@ function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: MoneyDa
     ? {
         ...(item ?? { uuid: 'draft', updated_at: '', type: kind, active: true, account_id: null, category_id: null }),
         name,
-        amount: amount.trim() === '' ? null : parseAmount(amount),
+        amount: amount.trim() === '' ? null : parseMoney(amount),
         frequency,
         interval,
         due_day: once ? isoToDate(dueOn).getDate() : weekly ? (item?.due_day ?? isoToDate(startDate()).getDate()) : dueDay!,
@@ -159,7 +159,7 @@ function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: MoneyDa
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    const value = amount.trim() === '' ? null : parseAmount(amount)
+    const value = amount.trim() === '' ? null : parseMoney(amount)
     if (!name.trim()) return setError('Ponle un nombre.')
     if (once && !issuedOn) return setError('Elige el día en que la generaste.')
     if (once && !dueOn) return setError('Elige la fecha límite.')

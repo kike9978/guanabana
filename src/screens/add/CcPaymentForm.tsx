@@ -15,11 +15,11 @@ import type { AddFormProps } from './formProps'
 import { todayIso } from '../../lib/dates'
 import { formatMoney } from '../../lib/format'
 import { pickValid } from '../../lib/forms'
-import { parseAmount } from '../../lib/parseAmount'
+import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import { NeedsAccount } from './NeedsAccount'
 
 export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }: AddFormProps) {
-  const [amount, setAmount] = useState(prefill?.amount !== undefined ? String(prefill.amount) : '')
+  const [amount, setAmount] = useState(prefill?.amount !== undefined ? moneyInput(prefill.amount) : '')
   const [cardId, setCardId] = useState<string | null>(prefill?.cc_id ?? null)
   const [accountId, setAccountId] = useState<string | null>(prefill?.account_id ?? null)
   const [date, setDate] = useState(prefill?.date ?? todayIso())
@@ -45,7 +45,7 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
 
   const card = data.cards.find((c) => c.uuid === activeCard)
   const account = data.accounts.find((a) => a.uuid === activeAccount)
-  const value = parseAmount(amount)
+  const value = parseMoney(amount)
   const payable = card ? payableBalance(card, msiPendingByCard(data.transactions, [card], new Date())) : 0
   const payment = card && card.payment_strategy !== 'full' ? nextPayment(card, data.transactions, new Date()) : null
   const suggestions = payment?.closed
@@ -77,7 +77,7 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
     setError(null)
     try {
       await releaseCardDraw(pendingDraw.item, pendingDraw.bucket, pendingDraw.amount, data.accounts, data.bucketMoves, account)
-      setAmount(String(pendingDraw.amount))
+      setAmount(moneyInput(pendingDraw.amount))
       setDrawKey(null)
     } catch {
       setError('No se pudo usar el apartado. Intenta de nuevo.')
@@ -127,7 +127,7 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
       {card && card.current_balance > 0 && (
         <div className="verb-row">
           {suggestions.map((option) => (
-            <button key={option.label} type="button" className="verb-button" onClick={() => setAmount(String(option.amount))}>
+            <button key={option.label} type="button" className="verb-button" onClick={() => setAmount(moneyInput(option.amount))}>
               {option.label} · <span className="mono">{formatMoney(option.amount, 'MXN')}</span>
             </button>
           ))}
@@ -136,7 +136,7 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
               Pagar sin meses · <span className="mono">{formatMoney(payable, 'MXN')}</span>
             </button>
           )}
-          <button type="button" className="verb-button" onClick={() => setAmount(String(card.current_balance))}>
+          <button type="button" className="verb-button" onClick={() => setAmount(moneyInput(card.current_balance))}>
             Pagar total · <span className="mono">{formatMoney(card.current_balance, 'MXN')}</span>
           </button>
         </div>

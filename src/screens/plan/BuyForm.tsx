@@ -10,8 +10,8 @@ import { categoryOptions } from '../../lib/categories'
 import { todayIso } from '../../lib/dates'
 import { roundMoney } from '../../lib/money'
 import { MSI_TERMS, msiAmounts } from '../../lib/msi'
-import { parseAmount } from '../../lib/parseAmount'
-import { type ItemResult } from '../../lib/plan'
+import { moneyInput, parseMoney } from '../../lib/parseAmount'
+import type { ItemResult } from '../../lib/plan'
 import { moneySnapshot } from '../../lib/snapshot'
 import { DrawLines } from './parts'
 import { money, MSI_NONE } from './shared'
@@ -21,27 +21,27 @@ export function BuyForm({ data, item, result, onDone }: { data: MoneyData; item:
   const liquid = selectable(data.accounts).filter(isLiquid)
   const cards = selectable(data.cards, [item.card_id])
   const initialSource = item.payment_method === 'credit_card' && item.card_id ? `card:${item.card_id}` : liquid[0] ? `account:${liquid[0].uuid}` : ''
-  const [amount, setAmount] = useState(String(item.amount))
+  const [amount, setAmount] = useState(moneyInput(item.amount))
   const [date, setDate] = useState(todayIso())
   const [source, setSource] = useState(initialSource)
   const [msiMonths, setMsiMonths] = useState(item.msi_months ?? MSI_NONE)
   const [categoryId, setCategoryId] = useState(item.category_id ?? '')
   const [bringTo, setBringTo] = useState(liquid[0]?.uuid ?? '')
   const planned = result?.draws.map((d) => ({ bucket_id: d.bucket.uuid, amount: d.granted })) ?? item.bucket_draws
-  const [draws, setDraws] = useState(planned.map((d) => ({ bucket_id: d.bucket_id, amount: String(d.amount) })))
+  const [draws, setDraws] = useState(planned.map((d) => ({ bucket_id: d.bucket_id, amount: moneyInput(d.amount) })))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   const cardId = source.startsWith('card:') ? source.slice(5) : null
   const account = source.startsWith('account:') ? (liquid.find((a) => a.uuid === source.slice(8)) ?? null) : null
-  const value = parseAmount(amount) ?? 0
+  const value = parseMoney(amount) ?? 0
   const costNow = cardId && msiMonths > MSI_NONE && value > 0 ? msiAmounts(value, msiMonths)[0] : value
   const available = (bucket: SavingsBucket) => {
     const home = homeAccount(bucket, data.accounts)
     const balance = bucketBalance(bucket, data.bucketMoves)
     return roundMoney(Math.max(0, home ? Math.min(balance, home.current_balance) : balance))
   }
-  const parsed = draws.map((d) => ({ bucket: data.buckets.find((b) => b.uuid === d.bucket_id)!, amount: parseAmount(d.amount || '0') }))
+  const parsed = draws.map((d) => ({ bucket: data.buckets.find((b) => b.uuid === d.bucket_id)!, amount: parseMoney(d.amount || '0') }))
   const drawTotal = roundMoney(parsed.reduce((sum, d) => sum + (d.amount ?? 0), 0))
   const needsBringTo = parsed.some((d) => (d.amount ?? 0) > 0 && homeAccount(d.bucket, data.accounts))
   const before = moneySnapshot(data, today).breakdown.total

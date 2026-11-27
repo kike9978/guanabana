@@ -1,3 +1,5 @@
+import { toPesos, type Cents } from './money'
+
 export type Currency = 'MXN'
 
 const LOCALE = 'es-MX'
@@ -24,16 +26,18 @@ const timeFormat = new Intl.DateTimeFormat(LOCALE, {
   hour12: false,
 })
 
-export function formatAmount(amount: number): string {
-  return amountFormat.format(amount)
+/** Centavos shown as es-MX pesos: 123450 → "1,234.50". */
+export function formatAmount(amount: Cents): string {
+  return amountFormat.format(toPesos(amount))
 }
 
-export function formatMoney(amount: number, currency: Currency): string {
+export function formatMoney(amount: Cents, currency: Currency): string {
   return `${formatAmount(amount)} ${currency}`
 }
 
-export function formatCompact(amount: number): string {
-  const abs = Math.abs(amount)
+/** Centavos as short pesos for tight cells: 1250000 → "12.5k". */
+export function formatCompact(amount: Cents): string {
+  const abs = Math.abs(toPesos(amount))
   const sign = amount < 0 ? '-' : ''
   if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(1)}M`
   if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(1)}k`

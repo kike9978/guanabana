@@ -7,17 +7,17 @@ import { useMoneySnapshot, type MoneyData } from '../../db/useMoneyData'
 import { bucketBalance, fijarGap, fijarInAccountSplit, isHeldInLiquid, openingBalance, reservedBalance, unassignedIn, withdrawSplit } from '../../lib/buckets'
 import { pickValid } from '../../lib/forms'
 import { roundMoney } from '../../lib/money'
-import { parseAmount } from '../../lib/parseAmount'
+import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import { Change } from './parts'
 import { money } from './shared'
 
 export function FijarInAccountForm({ bucket, home, data, onDone }: { bucket: SavingsBucket; home: Account; data: MoneyData; onDone: () => void }) {
   const balance = bucketBalance(bucket, data.bucketMoves)
   const unassigned = unassignedIn(home, data.buckets, data.bucketMoves)
-  const [total, setTotal] = useState(String(balance))
+  const [total, setTotal] = useState(moneyInput(balance))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const value = parseAmount(total)
+  const value = parseMoney(total)
   const gap = value === null ? 0 : roundMoney(value - balance)
   const { fromUnassigned, added } = fijarInAccountSplit(gap, unassigned)
   const unassignedAfter = roundMoney(unassigned - fromUnassigned - Math.min(0, gap))
@@ -76,7 +76,7 @@ export function DepositForm({ bucket, home, data, onDone }: { bucket: SavingsBuc
   const activeFrom = pickValid(fromId, options)
   const from = data.accounts.find((a) => a.uuid === activeFrom)
   const inPlace = from?.uuid === home.uuid
-  const value = parseAmount(amount)
+  const value = parseMoney(amount)
   const moved = value ?? 0
   const balance = bucketBalance(bucket, data.bucketMoves)
   const available = useMoneySnapshot().breakdown.total
@@ -144,7 +144,7 @@ export function ReleaseForm({ bucket, home, data, onDone }: { bucket: SavingsBuc
   const activeTo = pickValid(toId, options)
   const to = data.accounts.find((a) => a.uuid === activeTo)
   const stays = to?.uuid === home.uuid
-  const value = parseAmount(amount)
+  const value = parseMoney(amount)
   const moved = value ?? 0
   const balance = bucketBalance(bucket, data.bucketMoves)
   const reserved = reservedBalance(bucket, data.bucketMoves)
@@ -196,10 +196,10 @@ export function ReleaseForm({ bucket, home, data, onDone }: { bucket: SavingsBuc
 export function FijarForm({ bucket, data, onDone }: { bucket: SavingsBucket; data: MoneyData; onDone: () => void }) {
   const balance = bucketBalance(bucket, data.bucketMoves)
   const reserved = reservedBalance(bucket, data.bucketMoves)
-  const [total, setTotal] = useState(String(balance))
+  const [total, setTotal] = useState(moneyInput(balance))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const value = parseAmount(total)
+  const value = parseMoney(total)
   const gap = value === null ? null : fijarGap(balance, reserved, value)
   const available = useMoneySnapshot().breakdown.total
 

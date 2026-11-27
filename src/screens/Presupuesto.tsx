@@ -23,7 +23,7 @@ import {
 import { categoryOptions } from '../lib/categories'
 import { formatAmount, formatMoney } from '../lib/format'
 import { roundMoney } from '../lib/money'
-import { parseAmount } from '../lib/parseAmount'
+import { moneyInput, parseMoney } from '../lib/parseAmount'
 
 const NEW_LIMIT = 'new'
 
@@ -49,7 +49,7 @@ function LimitForm({
   const unbudgeted = categoryOptions(data.categories, 'expense').filter((option) => !limitFor(data.budgets, option.value, month))
   const [categoryId, setCategoryId] = useState(category?.uuid ?? unbudgeted[0]?.value ?? '')
   const budget = limitFor(data.budgets, categoryId, month)
-  const [limit, setLimit] = useState(budget ? String(budget.limit_mxn) : '')
+  const [limit, setLimit] = useState(budget ? moneyInput(budget.limit_mxn) : '')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -59,7 +59,7 @@ function LimitForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    const value = parseAmount(limit)
+    const value = parseMoney(limit)
     if (!categoryId) return setError('Elige una categoría.')
     if (value === null || value <= 0) return setError('Escribe un límite mayor a cero.')
     setSaving(true)

@@ -4,7 +4,7 @@ import type { RecurringOverride } from '../db/types'
 import type { MoneyData } from '../db/useMoneyData'
 import { formatDate, formatMoney } from '../lib/format'
 import { incomeDatesBetween, lowestAlong } from '../lib/loanTimeline'
-import { parseAmount } from '../lib/parseAmount'
+import { moneyInput, parseMoney } from '../lib/parseAmount'
 import { PROJECTION_HORIZON_DAYS, projectedAvailable } from '../lib/projection'
 import { moneySnapshot } from '../lib/snapshot'
 import type { TimelineEvent } from '../lib/timeline'
@@ -31,12 +31,12 @@ export function AdjustOccurrenceForm({ data, event, onDone }: { data: MoneyData;
   const { item, occurrence, override } = event.recurring!
   const income = item.type === 'income'
   const usual = item.amount
-  const [amount, setAmount] = useState(event.amount === null ? '' : String(event.amount))
+  const [amount, setAmount] = useState(event.amount === null ? '' : moneyInput(event.amount))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   const empty = amount.trim() === ''
-  const value = empty ? null : parseAmount(amount)
+  const value = empty ? null : parseMoney(amount)
   const invalid = !empty && (value === null || value < 0)
   const backToUsual = empty ? usual === null : value === usual
   const unchanged = override ? value === override.amount : backToUsual

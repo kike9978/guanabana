@@ -9,7 +9,7 @@ import { incomeSlots } from '../../lib/incomeRules'
 import { dateToIso, isoToDate } from '../../lib/dates'
 import { formatDate } from '../../lib/format'
 import { roundMoney } from '../../lib/money'
-import { type ItemResult } from '../../lib/plan'
+import type { ItemResult } from '../../lib/plan'
 import { moneySnapshot } from '../../lib/snapshot'
 import { money } from './shared'
 

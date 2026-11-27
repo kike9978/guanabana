@@ -3,7 +3,7 @@ import { itemOccurrences } from './cycle'
 import { isoToDate } from './dates'
 import { normalizeName } from './priceBook'
 import { roundMoney } from './money'
-import { AiParseError, asNumber, asString, dateTooFar, isoDate, readEnvelope, readFieldConfidence, type FieldConfidence } from './aiEnvelope'
+import { AiParseError, asCents, asString, dateTooFar, isoDate, readEnvelope, readFieldConfidence, type FieldConfidence } from './aiEnvelope'
 
 export interface StatementRow {
   key: string
@@ -81,7 +81,7 @@ export function parseStatement(raw: string, context: { accounts: Account[]; tran
     const date = isoDate(record.date)
     if (!date) throw new AiParseError(`El movimiento ${index + 1} no tiene una fecha válida.`)
     if (dateTooFar(date, today)) throw new AiParseError(`El movimiento ${index + 1} tiene una fecha a más de una semana.`)
-    const amount = asNumber(record.amount)
+    const amount = asCents(record.amount)
     if (amount === null || amount === 0) throw new AiParseError(`El movimiento ${index + 1} no tiene monto.`)
     const direction = directionOf(record, amount)
     if (!direction) throw new AiParseError(`El movimiento ${index + 1} no dice si es cargo o abono.`)
@@ -99,7 +99,7 @@ export function parseStatement(raw: string, context: { accounts: Account[]; tran
     accountName,
     periodStart,
     periodEnd,
-    closingBalance: asNumber(data.closing_balance),
+    closingBalance: asCents(data.closing_balance),
     rows,
     warnings,
     confidence: envelope.confidence,

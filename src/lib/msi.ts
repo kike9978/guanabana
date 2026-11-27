@@ -19,9 +19,9 @@ export function isMsi(tx: Transaction): boolean {
   return tx.type === 'expense' && tx.cc_id !== null && tx.amount > 0 && (tx.msi_months ?? 0) > 1
 }
 
-/** Equal monthly charges; the last one absorbs the cents so they add up to the purchase. */
+/** Equal monthly charges in centavos; the last one absorbs the remainder so they add up to the purchase. */
 export function msiAmounts(total: number, months: number): number[] {
-  const monthly = Math.floor((total * 100) / months) / 100
+  const monthly = Math.floor(total / months)
   return Array.from({ length: months }, (_, index) =>
     index === months - 1 ? roundMoney(total - monthly * (months - 1)) : monthly,
   )

@@ -44,7 +44,7 @@ function data(extra: Partial<MoneyData> = {}): MoneyData {
     buckets: [bucket('retiro', 'retirement'), bucket('viajes', 'travel'), bucket('emergencia', 'emergency')],
     bucketMoves: [],
     budgets: [],
-    settings: { buffer_mxn: 1000 } as Settings,
+    settings: { buffer_mxn: 1000, second_income_rule: { retirement_pct: 0.2, travel_mxn: 5000 } } as Settings,
     lines: [],
     items: [],
     places: [],

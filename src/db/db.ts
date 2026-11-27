@@ -1,3 +1,4 @@
+import { MONEY_FIELDS, pesosToCents } from './moneyFields'
 import type { BaseRecord } from './types'
 
 export const STORES = [
@@ -52,6 +53,19 @@ const SCHEMA_STEPS: Array<(db: IDBDatabase, tx: IDBTransaction) => void> = [
     index('loan_installments', 'replaced_by')
     index('transactions', 'loan_installment_id')
     index('transactions', 'loan_extra_id')
+  },
+  // v7: amounts move from pesos (1234.5) to integer centavos (123450). Rewritten in the upgrade transaction, so a
+  // failure leaves the database on v6 with pesos, and no tab can read a half-converted store.
+  (_db, tx) => {
+    for (const store of Object.keys(MONEY_FIELDS) as StoreName[]) {
+      const request = tx.objectStore(store).openCursor()
+      request.onsuccess = () => {
+        const cursor = request.result
+        if (!cursor) return
+        cursor.update(pesosToCents(store, cursor.value))
+        cursor.continue()
+      }
+    }
   },
 ]
 

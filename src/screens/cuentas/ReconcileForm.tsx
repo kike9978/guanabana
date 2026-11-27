@@ -3,10 +3,10 @@ import { AmountField, FieldError, FieldNote, FormActions } from '../../component
 import { isLiquid, reconcileBalance } from '../../db/accounts'
 import { updateSavingsBalance } from '../../db/buckets'
 import type { Account, CreditCard } from '../../db/types'
-import { type MoneyData } from '../../db/useMoneyData'
+import type { MoneyData } from '../../db/useMoneyData'
 import { bucketsInAccount, proportionalSplit, unassignedIn } from '../../lib/buckets'
 import { roundMoney } from '../../lib/money'
-import { parseAmount } from '../../lib/parseAmount'
+import { parseMoney } from '../../lib/parseAmount'
 import { msiPendingByCard } from '../../lib/msi'
 import { money, realAvailableWith, type Selection } from './shared'
 
@@ -28,7 +28,7 @@ export function ReconcileForm({
   const [saving, setSaving] = useState(false)
   if (!record) return null
 
-  const value = parseAmount(actual)
+  const value = parseMoney(actual)
   const gap = value === null ? null : roundMoney(value - record.current_balance)
   const impact = value === null ? 0 : roundMoney(realAvailableWith(data, record, value) - realAvailableWith(data, record, record.current_balance))
   const isCard = target.kind === 'card'
@@ -38,7 +38,7 @@ export function ReconcileForm({
   const splitting = held.length > 0 && gap !== null && gap !== 0
   const suggested = splitting ? proportionalSplit(gap, held.map((row) => ({ id: row.bucket.uuid, weight: row.balance }))) : {}
   const lineText = (id: string) => (lines ? (lines[id] ?? '') : String(suggested[id] ?? 0))
-  const lineValue = (id: string) => (lines ? parseAmount(lines[id] || '0') : (suggested[id] ?? 0))
+  const lineValue = (id: string) => (lines ? parseMoney(lines[id] || '0') : (suggested[id] ?? 0))
   const assigned = roundMoney(held.reduce((sum, row) => sum + (lineValue(row.bucket.uuid) ?? 0), 0))
   const leftover = gap === null ? 0 : roundMoney(gap - assigned)
   const unassigned = savingsAccount ? unassignedIn(savingsAccount, data.buckets, data.bucketMoves) : 0

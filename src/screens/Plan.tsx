@@ -163,11 +163,11 @@ export function Plan({ data, header }: { data: MoneyData; header: ReactNode }) {
               value={dailySpend}
               display={money(dailySpend)}
               min={0}
-              max={Math.max(2000, Math.ceil((habit.perDay * 3) / 100) * 100)}
+              max={Math.max(200_000, Math.ceil((habit.perDay * 3) / 10_000) * 10_000)}
               step={DAILY_STEP}
               onChange={setDailySpend}
             />
-            <RangeField label="Gastos extra en el plan" value={extra} display={money(extra)} min={0} max={20000} step={EXTRA_STEP} onChange={setExtra} />
+            <RangeField label="Gastos extra en el plan" value={extra} display={money(extra)} min={0} max={2_000_000} step={EXTRA_STEP} onChange={setExtra} />
           </div>
         </Panel>
 

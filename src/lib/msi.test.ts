@@ -42,7 +42,7 @@ const day = (iso: string) => new Date(`${iso}T12:00:00`)
 
 describe('msiAmounts', () => {
   test('splits evenly and the last charge keeps the cents', () => {
-    expect(msiAmounts(1000, 3)).toEqual([333.33, 333.33, 333.34])
+    expect(msiAmounts(100_000, 3)).toEqual([33_333, 33_333, 33_334])
   })
 })
 

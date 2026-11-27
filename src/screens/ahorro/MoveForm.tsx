@@ -5,7 +5,7 @@ import type { SavingsBucket } from '../../db/types'
 import { useMoneySnapshot, type MoneyData } from '../../db/useMoneyData'
 import { bucketBalance, isHeldInLiquid, reservedBalance, withdrawSplit } from '../../lib/buckets'
 import { roundMoney } from '../../lib/money'
-import { parseAmount } from '../../lib/parseAmount'
+import { parseMoney } from '../../lib/parseAmount'
 import { money } from './shared'
 
 export function MoveForm({ bucket, data, direction, onDone }: { bucket: SavingsBucket; data: MoneyData; direction: 1 | -1; onDone: () => void }) {
@@ -17,7 +17,7 @@ export function MoveForm({ bucket, data, direction, onDone }: { bucket: SavingsB
   const reserved = reservedBalance(bucket, data.bucketMoves)
   const liquid = isHeldInLiquid(bucket, data.accounts)
   const available = useMoneySnapshot().breakdown.total
-  const value = parseAmount(amount)
+  const value = parseMoney(amount)
   const adding = direction === 1
   const split = !adding && value !== null ? withdrawSplit(reserved, value) : null
   const released = split && liquid ? split.fromReserved : 0

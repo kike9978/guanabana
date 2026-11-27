@@ -21,7 +21,7 @@ import {
   type IncomeRule,
 } from '../../lib/incomeRules'
 import { roundMoney } from '../../lib/money'
-import { parseAmount } from '../../lib/parseAmount'
+import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import { moneySnapshot } from '../../lib/snapshot'
 import type { AddFormProps } from './formProps'
 
@@ -92,7 +92,7 @@ interface Line {
 }
 
 function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Transaction; account: Account; rule: IncomeRule; onDone: () => void }) {
-  const [actual, setActual] = useState(String(account.current_balance))
+  const [actual, setActual] = useState(moneyInput(account.current_balance))
   const [amounts, setAmounts] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -121,7 +121,7 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
   }
 
   const breakdown = moneySnapshot(data, new Date()).breakdown
-  const actualValue = parseAmount(actual)
+  const actualValue = parseMoney(actual)
   const gap = actualValue === null ? 0 : roundMoney(actualValue - account.current_balance)
   const liquidGap = isLiquid(account) ? gap : 0
   const liquid = roundMoney(breakdown.bank + breakdown.cash + breakdown.unassigned + liquidGap)
@@ -132,7 +132,7 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
   const second = planSecondIncome({
     income: tx.amount,
     retirementPct: settings?.second_income_rule.retirement_pct ?? 0.2,
-    travelMax: settings?.second_income_rule.travel_mxn ?? 5000,
+    travelMax: settings?.second_income_rule.travel_mxn ?? 500_000,
     available,
   })
   const date = formatDate(isoToDate(tx.date))
@@ -159,8 +159,8 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
       reason: `${share.bucket.name} · ingreso del ${date}`,
     })),
   ]
-  const value = (line: Line) => (amounts[line.key] !== undefined ? parseAmount(amounts[line.key] || '0') : line.suggested)
-  const text = (line: Line) => amounts[line.key] ?? String(line.suggested)
+  const value = (line: Line) => (amounts[line.key] !== undefined ? parseMoney(amounts[line.key] || '0') : line.suggested)
+  const text = (line: Line) => amounts[line.key] ?? moneyInput(line.suggested)
   const setAmount = (line: Line) => (next: string) => {
     setAmounts((current) => ({ ...current, [line.key]: next }))
     setError(null)

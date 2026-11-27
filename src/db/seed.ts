@@ -70,7 +70,7 @@ export async function seedDefaults(): Promise<void> {
       ...newRecord<Settings>({
         buffer_mxn: 0,
         first_income_rule: { target_bucket: 'emergency' },
-        second_income_rule: { retirement_pct: 0.2, travel_mxn: 5000 },
+        second_income_rule: { retirement_pct: 0.2, travel_mxn: 500_000 },
       }),
       uuid: SETTINGS_ID,
     })

@@ -2,10 +2,10 @@ import { useState, type FormEvent } from 'react'
 import { AmountField, ChoiceField, FieldError, FieldNote, FormActions, TextField } from '../../components/fields'
 import { ACCOUNT_TYPE_LABEL, createAccount, createCard, isLiquid, updateAccount, updateCard } from '../../db/accounts'
 import type { Account, CreditCard, PaymentStrategy } from '../../db/types'
-import { type MoneyData } from '../../db/useMoneyData'
+import type { MoneyData } from '../../db/useMoneyData'
 import { formatDate } from '../../lib/format'
 import { dateToIso } from '../../lib/dates'
-import { parseAmount, parseDay } from '../../lib/parseAmount'
+import { moneyInput, parseDay, parseMoney } from '../../lib/parseAmount'
 import { moneySnapshot } from '../../lib/snapshot'
 import { lastCut, statementOpenForPayment } from '../../lib/statement'
 import { ACCOUNT_TYPES, money, type NewAccountType, STRATEGIES } from './shared'
@@ -28,7 +28,7 @@ export function AccountForm({ account, data, onDone }: { account?: Account; data
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    const value = parseAmount(balance || '0')
+    const value = parseMoney(balance || '0')
     if (value === null) return setError('Escribe un saldo como 8500 o 8,500.50.')
     setSaving(true)
     try {
@@ -71,7 +71,7 @@ export function AccountForm({ account, data, onDone }: { account?: Account; data
 
 export function CardForm({ card, onDone }: { card?: CreditCard; onDone: () => void }) {
   const [name, setName] = useState(card?.name ?? '')
-  const [limit, setLimit] = useState(card ? String(card.limit) : '')
+  const [limit, setLimit] = useState(card ? moneyInput(card.limit) : '')
   const [debt, setDebt] = useState('')
   const [statementDay, setStatementDay] = useState(card ? String(card.statement_day) : '')
   const [dueDay, setDueDay] = useState(card ? String(card.due_day) : '')
@@ -79,7 +79,7 @@ export function CardForm({ card, onDone }: { card?: CreditCard; onDone: () => vo
   const today = new Date()
   const initialCut = card ? dateToIso(lastCut(card.statement_day, today)) : null
   const keeps = card?.statement_date != null && card.statement_date === initialCut
-  const [statementBalance, setStatementBalance] = useState(keeps && card?.statement_balance != null ? String(card.statement_balance) : '')
+  const [statementBalance, setStatementBalance] = useState(keeps && card?.statement_balance != null ? moneyInput(card.statement_balance) : '')
   const [minimum, setMinimum] = useState(keeps && card?.minimum_payment != null ? String(card.minimum_payment) : '')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -95,12 +95,12 @@ export function CardForm({ card, onDone }: { card?: CreditCard; onDone: () => vo
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    const limitValue = parseAmount(limit || '0')
-    const debtValue = parseAmount(debt || '0')
+    const limitValue = parseMoney(limit || '0')
+    const debtValue = parseMoney(debt || '0')
     const statement = parsedStatementDay
     const due = parsedDueDay
-    const statementValue = askStatement && statementBalance.trim() ? parseAmount(statementBalance) : null
-    const minimumValue = askStatement && strategy === 'minimum' && minimum.trim() ? parseAmount(minimum) : null
+    const statementValue = askStatement && statementBalance.trim() ? parseMoney(statementBalance) : null
+    const minimumValue = askStatement && strategy === 'minimum' && minimum.trim() ? parseMoney(minimum) : null
     if (!name.trim()) return setError('Ponle un nombre corto, sin el número de la tarjeta.')
     if (limitValue === null || debtValue === null) return setError('Revisa el límite y la deuda.')
     if (statement === null || due === null) return setError('El día de corte y el de pago van del 1 al 31.')
@@ -158,7 +158,7 @@ export function CardForm({ card, onDone }: { card?: CreditCard; onDone: () => vo
           </div>
           <FieldNote>
             {`Opcional. Es lo de tu estado de cuenta del corte del ${formatDate(cut)}. Déjalo vacío para calcularlo con tus movimientos.`}
-            {keeps && card?.statement_balance != null && statementBalance !== String(card.statement_balance)
+            {keeps && card?.statement_balance != null && statementBalance !== moneyInput(card.statement_balance)
               ? ` Antes: ${money(card.statement_balance)} al corte.`
               : ''}
             {keeps && card?.minimum_payment != null && minimum !== String(card.minimum_payment) ? ` Antes: ${money(card.minimum_payment)} de mínimo.` : ''}

@@ -3,18 +3,18 @@ import { saveOpeningBalance } from '../db/accounts'
 import type { Account } from '../db/types'
 import { formatDate, formatMoney } from '../lib/format'
 import { todayIso } from '../lib/dates'
-import { parseAmount } from '../lib/parseAmount'
+import { moneyInput, parseMoney } from '../lib/parseAmount'
 import { FooterHint, Panel } from './hud'
 
 function OpeningBalanceForm({ existing, onDone }: { existing?: Account; onDone: () => void }) {
-  const [amount, setAmount] = useState(existing ? String(existing.current_balance) : '')
+  const [amount, setAmount] = useState(existing ? moneyInput(existing.current_balance) : '')
   const [date, setDate] = useState(existing?.balance_date ?? todayIso())
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    const value = parseAmount(amount)
+    const value = parseMoney(amount)
     if (value === null) {
       setError('Escribe un monto como 12500 o 12,500.50.')
       return

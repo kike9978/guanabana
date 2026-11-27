@@ -12,7 +12,7 @@ import { todayIso } from '../lib/dates'
 import { formatAmount, formatDate, formatMoney } from '../lib/format'
 import { roundMoney } from '../lib/money'
 import { MSI_TERMS } from '../lib/msi'
-import { parseAmount } from '../lib/parseAmount'
+import { parseMoney } from '../lib/parseAmount'
 import {
   habitualDailySpend,
   INCOME_SCENARIOS,
@@ -23,9 +23,10 @@ import {
 } from '../lib/projection'
 
 const money = (value: number) => formatMoney(value, 'MXN')
-const INCOME_STEP = 500
-const EXTRA_STEP = 250
-const DAILY_STEP = 10
+// Slider steps, in centavos.
+const INCOME_STEP = 50_000
+const EXTRA_STEP = 25_000
+const DAILY_STEP = 1_000
 const MSI_NONE = 1
 
 function resultTone(result: PurchaseResult): Tone {
@@ -61,7 +62,7 @@ export function Comprar({ data, header, onAddedToPlan }: { data: MoneyData; head
   const [error, setError] = useState<string | null>(null)
   const [savedNote, setSavedNote] = useState<string | null>(null)
 
-  const value = parseAmount(amount)
+  const value = parseMoney(amount)
   const cards = selectable(data.cards, [cardId])
   const incomeFactor = scheduledMonthly > 0 ? incomeMonthly / scheduledMonthly : 1
   const input = (factor: number) => ({
@@ -149,7 +150,7 @@ export function Comprar({ data, header, onAddedToPlan }: { data: MoneyData; head
               value={dailySpend}
               display={money(dailySpend)}
               min={0}
-              max={Math.max(2000, Math.ceil((habit.perDay * 3) / 100) * 100)}
+              max={Math.max(200_000, Math.ceil((habit.perDay * 3) / 10_000) * 10_000)}
               step={DAILY_STEP}
               onChange={setDailySpend}
             />
@@ -163,7 +164,7 @@ export function Comprar({ data, header, onAddedToPlan }: { data: MoneyData; head
               value={extra}
               display={money(extra)}
               min={0}
-              max={Math.max(20000, Math.ceil((value ?? 0) / EXTRA_STEP) * EXTRA_STEP)}
+              max={Math.max(2_000_000, Math.ceil((value ?? 0) / EXTRA_STEP) * EXTRA_STEP)}
               step={EXTRA_STEP}
               onChange={setExtra}
             />

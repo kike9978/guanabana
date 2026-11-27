@@ -7,7 +7,7 @@ import { isoToDate } from '../../lib/dates'
 import { formatCompact, formatDate, formatMoney } from '../../lib/format'
 import { incomeDatesBetween, loanSeries, openRows, payoffOptions, withSchedule, type PayoffOptionId, type TimelinePoint } from '../../lib/loanTimeline'
 import { summarizeLoan } from '../../lib/loans'
-import { parseAmount } from '../../lib/parseAmount'
+import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import { habitualDailySpend } from '../../lib/projection'
 
 const money = (value: number) => formatMoney(value, 'MXN')
@@ -54,9 +54,9 @@ export function SeriesTable({ series }: { series: TimelinePoint[] }) {
 export function PayoffPanel({ loan, data }: { loan: Loan; data: MoneyData }) {
   const today = useMemo(() => new Date(), [])
   const open = openRows(loan, data)
-  const [extra, setExtra] = useState(open[0] ? String(open[0].amount) : '')
+  const [extra, setExtra] = useState(open[0] ? moneyInput(open[0].amount) : '')
   const [chosen, setChosen] = useState<PayoffOptionId>('scheduled')
-  const extraValue = parseAmount(extra) ?? 0
+  const extraValue = parseMoney(extra) ?? 0
   const summary = summarizeLoan(loan, data.installments, data.transactions)
 
   const plans = useMemo(() => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { parseAmount, parseDay } from './parseAmount'
+import { moneyInput, parseAmount, parseDay, parseMoney } from './parseAmount'
 
 describe('parseAmount', () => {
   test('reads plain and es-MX formatted amounts', () => {
@@ -34,5 +34,19 @@ describe('parseDay', () => {
     expect(parseDay('0')).toBeNull()
     expect(parseDay('32')).toBeNull()
     expect(parseDay('1.5')).toBeNull()
+  })
+})
+
+describe('parseMoney and moneyInput', () => {
+  test('typed pesos become centavos', () => {
+    expect(parseMoney('1,234.50')).toBe(123450)
+    expect(parseMoney('0.29')).toBe(29)
+    expect(parseMoney('12,50')).toBeNull()
+  })
+
+  test('an amount field starts with text that parses back to the same centavos', () => {
+    for (const cents of [0, 5, 120000, 123450, 123456, -8200]) expect(parseMoney(moneyInput(cents))).toBe(cents)
+    expect(moneyInput(120000)).toBe('1200')
+    expect(moneyInput(123450)).toBe('1234.50')
   })
 })

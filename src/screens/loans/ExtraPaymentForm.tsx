@@ -8,7 +8,7 @@ import { isoToDate, todayIso } from '../../lib/dates'
 import { formatDate, formatMoney } from '../../lib/format'
 import { pickValid } from '../../lib/forms'
 import { isUnscheduled, planExtraPayment, summarizeLoan, type ExtraMode } from '../../lib/loans'
-import { parseAmount } from '../../lib/parseAmount'
+import { parseMoney } from '../../lib/parseAmount'
 
 const MODES: { value: ExtraMode; label: string }[] = [
   { value: 'shorten', label: 'Terminar antes' },
@@ -40,7 +40,7 @@ export function ExtraPaymentForm({ loan, data, onDone }: { loan: Loan; data: Mon
     .filter(isLiquid)
     .map((a) => ({ value: a.uuid, label: `${a.name} · ${money(a.current_balance)}` }))
   const activeAccount = pickValid(accountId, accountOptions)
-  const value = parseAmount(amount)
+  const value = parseMoney(amount)
   const valid = value !== null && value > 0 && value <= summary.remaining
   const plan = valid ? planExtraPayment(loan, data.installments, data.transactions, value, mode) : null
   const newNext = plan?.rows[0]

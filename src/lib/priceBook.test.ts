@@ -59,9 +59,9 @@ describe('lines', () => {
     expect(unitPrice(57, null)).toBeNull()
   })
 
-  test('total wins; without it, qty × unit price', () => {
-    expect(resolveLine({ qty: '2', unitPrice: '10', total: '' }, parseAmount)).toEqual({ qty: 2, unit_price: 10, line_total: 20 })
-    expect(resolveLine({ qty: '', unitPrice: '', total: '45' }, parseAmount)).toEqual({ qty: null, unit_price: null, line_total: 45 })
+  test('total wins; without it, qty × unit price (typed in pesos, kept in centavos)', () => {
+    expect(resolveLine({ qty: '2', unitPrice: '10', total: '' }, parseAmount)).toEqual({ qty: 2, unit_price: 1000, line_total: 2000 })
+    expect(resolveLine({ qty: '', unitPrice: '', total: '45' }, parseAmount)).toEqual({ qty: null, unit_price: null, line_total: 4500 })
     expect(resolveLine({ qty: '0', unitPrice: '', total: '45' }, parseAmount)).toHaveProperty('error')
     expect(resolveLine({ qty: '', unitPrice: '10', total: '' }, parseAmount)).toHaveProperty('error')
   })
@@ -96,16 +96,16 @@ describe('lines', () => {
 
 describe('price history', () => {
   const lines = [
-    line({ date: '2026-09-01', place_id: 'ched', unit_price: 28.5, line_total: 28.5 }),
-    line({ date: '2026-09-12', place_id: 'wal', qty: 2, unit_price: 26, line_total: 52 }),
-    line({ date: '2026-09-20', place_id: 'ched', unit: 'ml', qty: 500, unit_price: 0.058, line_total: 29 }),
-    line({ date: '2026-09-21', place_id: null, qty: null, unit_price: null, line_total: 40 }),
-    line({ date: '2026-09-15', item_id: 'pza', unit: 'pza', unit_price: 5, line_total: 5 }),
+    line({ date: '2026-09-01', place_id: 'ched', unit_price: 2850, line_total: 2850 }),
+    line({ date: '2026-09-12', place_id: 'wal', qty: 2, unit_price: 2600, line_total: 5200 }),
+    line({ date: '2026-09-20', place_id: 'ched', unit: 'ml', qty: 500, unit_price: 5.8, line_total: 2900 }),
+    line({ date: '2026-09-21', place_id: null, qty: null, unit_price: null, line_total: 4000 }),
+    line({ date: '2026-09-15', item_id: 'pza', unit: 'pza', unit_price: 500, line_total: 500 }),
   ]
 
   test('grams and millilitres compare per kg and per litre; unpriced lines stay off the chart', () => {
     const obs = observationsOf('leche', lines, [chedraui, walmart])
-    expect(obs.map((o) => o.price)).toEqual([28.5, 26, 58])
+    expect(obs.map((o) => o.price)).toEqual([2850, 2600, 5800])
     expect(obs.every((o) => o.family === 'volume')).toBe(true)
   })
 
@@ -120,19 +120,19 @@ describe('price history', () => {
     const [row] = priceRoster([leche], lines, [chedraui, walmart])
     expect(row.lastLine.date).toBe('2026-09-21')
     expect(row.place).toBeNull()
-    expect(row.last?.price).toBe(58)
+    expect(row.last?.price).toBe(5800)
     expect(row.count).toBe(4)
     expect(priceRoster([item('ghost', 'Ghost')], lines, [])).toEqual([])
   })
 
   test('a refund line lowers nothing on the chart', () => {
-    const refund = line({ uuid: 'back', transaction_id: 'refund', date: '2026-09-22', unit_price: 10, line_total: 10 })
+    const refund = line({ uuid: 'back', transaction_id: 'refund', date: '2026-09-22', unit_price: 1000, line_total: 1000 })
     const purchases = lines.filter((row) => row.uuid !== refund.uuid)
-    const hidden = refundTransactionIds([{ uuid: 'refund', type: 'expense', amount: -10 }])
+    const hidden = refundTransactionIds([{ uuid: 'refund', type: 'expense', amount: -1000 }])
     const obs = observationsOf('leche', [...purchases, refund], [chedraui, walmart], hidden)
     expect(obs.some((row) => row.line.uuid === 'back')).toBe(false)
-    expect(obs.map((row) => row.price)).toEqual([28.5, 26, 58])
+    expect(obs.map((row) => row.price)).toEqual([2850, 2600, 5800])
     const [row] = priceRoster([leche], [...purchases, refund], [chedraui, walmart], hidden)
-    expect(row.last?.price).toBe(58)
+    expect(row.last?.price).toBe(5800)
   })
 })

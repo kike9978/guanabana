@@ -3,9 +3,9 @@ import { AmountField, ChoiceField, FieldError, FieldNote, FormActions, SelectFie
 import { ACCOUNT_TYPE_LABEL, isLiquid, selectable } from '../../db/accounts'
 import { createBucket, isSystemBucket, updateBucket } from '../../db/buckets'
 import type { SavingsBucket } from '../../db/types'
-import { type MoneyData } from '../../db/useMoneyData'
+import type { MoneyData } from '../../db/useMoneyData'
 import { bucketBalance, isHeldInLiquid } from '../../lib/buckets'
-import { parseAmount } from '../../lib/parseAmount'
+import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import { money, SHARE_OPTIONS, type ShareChoice } from './shared'
 
 export function BucketForm({
@@ -20,11 +20,11 @@ export function BucketForm({
   onCreated?: (bucket: SavingsBucket) => void
 }) {
   const [name, setName] = useState(bucket?.name ?? '')
-  const [target, setTarget] = useState(bucket?.target == null ? '' : String(bucket.target))
+  const [target, setTarget] = useState(bucket?.target == null ? '' : moneyInput(bucket.target))
   const [targetDate, setTargetDate] = useState(bucket?.target_date ?? '')
   const [accountId, setAccountId] = useState(bucket?.account_id ?? '')
   const [shareIncome, setShareIncome] = useState<ShareChoice>(bucket?.income_share?.income ?? 'none')
-  const [shareAmount, setShareAmount] = useState(bucket?.income_share ? String(bucket.income_share.amount) : '')
+  const [shareAmount, setShareAmount] = useState(bucket?.income_share ? moneyInput(bucket.income_share.amount) : '')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const custom = !bucket || !isSystemBucket(bucket)
@@ -42,13 +42,13 @@ export function BucketForm({
   async function submit(event: FormEvent) {
     event.preventDefault()
     const trimmed = name.trim()
-    const value = target.trim() === '' ? null : parseAmount(target)
+    const value = target.trim() === '' ? null : parseMoney(target)
     if (!trimmed) return setError('Ponle un nombre al apartado.')
     const duplicate = data.buckets.some((b) => b.uuid !== bucket?.uuid && !b.archived && b.name.trim().toLowerCase() === trimmed.toLowerCase())
     if (duplicate) return setError('Ya tienes un apartado con ese nombre.')
     if (target.trim() !== '' && (value === null || value < 0)) return setError('Revisa la meta.')
     if (targetDate && !value) return setError('Para usar una fecha, escribe también la meta.')
-    const share = shareIncome === 'none' ? null : parseAmount(shareAmount)
+    const share = shareIncome === 'none' ? null : parseMoney(shareAmount)
     if (custom && shareIncome !== 'none' && (share === null || share <= 0)) return setError('Escribe cuánto apartar con cada ingreso.')
     const fields = {
       name: trimmed,

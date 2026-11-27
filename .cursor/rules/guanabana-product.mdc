@@ -17,6 +17,7 @@ Source of truth: `docs/PLAN.md`. User-facing copy is Spanish (Mexico). Identifie
 - Loans are liabilities. Only installments due before the next income reduce Real Available. The rest of the schedule drives the projection until the payoff date. Money lent out counts only once received. Paid installments never change.
 - Income rules key off the 1st and 2nd income event, not the calendar month.
 - Everything is MXN. Income is entered already converted. No currency conversion, exchange rates, or day-rate UI.
+- Amounts are integer centavos in storage and math. Parse typed text with `parseMoney`, show with `formatMoney`, and list any new money field in `MONEY_FIELDS` (`src/db/moneyFields.ts`).
 - Suggestions, imports, and model output never commit. The user confirms the write.
 - Skip and shortfall copy is neutral. Do not scold a negative remainder.
 

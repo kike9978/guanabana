@@ -10,7 +10,7 @@ import { todayIso } from '../../lib/dates'
 import { formatMoney } from '../../lib/format'
 import { pickValid } from '../../lib/forms'
 import { roundMoney } from '../../lib/money'
-import { parseAmount } from '../../lib/parseAmount'
+import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import type { AddFormProps } from './formProps'
 import { NeedsAccount } from './NeedsAccount'
 
@@ -31,7 +31,7 @@ function heldIn(account: Account | undefined, data: MoneyData, editing: boolean)
 }
 
 export function TransferForm({ data, onDone, onOpenAccounts, prefill, editing }: AddFormProps) {
-  const [amount, setAmount] = useState(prefill?.amount !== undefined ? String(prefill.amount) : '')
+  const [amount, setAmount] = useState(prefill?.amount !== undefined ? moneyInput(prefill.amount) : '')
   const [fromId, setFromId] = useState<string | null>(prefill?.account_id ?? null)
   const [toId, setToId] = useState<string | null>(prefill?.to_account_id ?? null)
   const [fromBucketId, setFromBucketId] = useState<string | null>(null)
@@ -64,7 +64,7 @@ export function TransferForm({ data, onDone, onOpenAccounts, prefill, editing }:
   const toBucketOptions = bucketOptions(toHeld)
   const fromBucket = fromHeld.find((row) => row.bucket.uuid === pickValid(fromBucketId, fromBucketOptions))
   const toBucket = toHeld.find((row) => row.bucket.uuid === pickValid(toBucketId, toBucketOptions))
-  const value = parseAmount(amount)
+  const value = parseMoney(amount)
   const moved = value ?? 0
   const fromUnassigned = from && fromHeld.length > 0 ? unassignedIn(from, data.buckets, data.bucketMoves) : 0
 

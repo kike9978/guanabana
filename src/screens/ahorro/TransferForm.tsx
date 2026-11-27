@@ -3,11 +3,11 @@ import { AmountField, FieldError, FieldNote, FormActions, SelectField, TextField
 import { isLiquid, selectable } from '../../db/accounts'
 import { transferBetweenBuckets, transferWithBuckets } from '../../db/buckets'
 import type { SavingsBucket } from '../../db/types'
-import { type MoneyData } from '../../db/useMoneyData'
+import type { MoneyData } from '../../db/useMoneyData'
 import { homeAccount, openingBalance, reservedBalance } from '../../lib/buckets'
 import { pickValid } from '../../lib/forms'
 import { roundMoney } from '../../lib/money'
-import { parseAmount } from '../../lib/parseAmount'
+import { parseMoney } from '../../lib/parseAmount'
 import { moneySnapshot } from '../../lib/snapshot'
 import { money } from './shared'
 
@@ -22,7 +22,7 @@ export function TransferForm({ bucket, data, onDone }: { bucket: SavingsBucket; 
   const balance = reservedBalance(bucket, data.bucketMoves)
   const opening = openingBalance(bucket.uuid, data.bucketMoves)
   const to = others.find((b) => b.uuid === toId)
-  const value = parseAmount(amount)
+  const value = parseMoney(amount)
   const fromHome = homeAccount(bucket, data.accounts)
   const toHome = to ? homeAccount(to, data.accounts) : undefined
   const crosses = Boolean(to) && fromHome?.uuid !== toHome?.uuid && Boolean(fromHome || toHome)

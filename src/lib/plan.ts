@@ -218,7 +218,7 @@ export function projectPlan(data: MoneyData, rawToday: Date, input: PlanInput): 
   const balances = new Map(buckets.map((bucket) => [bucket.uuid, bucketBalance(bucket, data.bucketMoves)]))
   const contributions: PlanContribution[] = []
   const retirementPct = data.settings?.second_income_rule?.retirement_pct ?? 0.2
-  const travelMax = data.settings?.second_income_rule?.travel_mxn ?? 5000
+  const travelMax = data.settings?.second_income_rule?.travel_mxn ?? 500_000
   const system = (type: SavingsBucket['rule_type']) => buckets.find((bucket) => bucket.rule_type === type)
 
   let contributed = 0

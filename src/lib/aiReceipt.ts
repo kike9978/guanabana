@@ -2,7 +2,8 @@ import type { Category, PaymentMethod, PriceUnit } from '../db/types'
 import { UNCATEGORIZED_KEY } from './categories'
 import { normalizeName, PRICE_UNITS } from './priceBook'
 import { roundMoney } from './money'
-import { AiParseError, asNumber, asString, dateTooFar, isoDate, readEnvelope, readFieldConfidence, type FieldConfidence } from './aiEnvelope'
+import { AiParseError, asCents, asNumber, asString, dateTooFar, isoDate, readEnvelope, readFieldConfidence, type FieldConfidence } from './aiEnvelope'
+import { formatAmount } from './format'
 
 export interface ParsedReceiptItem {
   name: string
@@ -89,8 +90,8 @@ function parseItems(value: unknown, warnings: string[]): ParsedReceiptItem[] {
     const name = asString(record.name)
     const qty = asNumber(record.qty)
     const unitRaw = asString(record.unit)
-    const unitPrice = asNumber(record.unit_price)
-    const lineTotal = asNumber(record.line_total)
+    const unitPrice = asCents(record.unit_price)
+    const lineTotal = asCents(record.line_total)
     const total = lineTotal ?? (qty !== null && qty > 0 && unitPrice !== null ? roundMoney(qty * unitPrice) : null)
     if (!name || total === null || total <= 0) {
       warnings.push(`El producto ${index + 1} no tiene nombre o total, y se omite.`)
@@ -111,7 +112,7 @@ export function parseReceipt(raw: string, categories: Category[], today: Date): 
   const date = isoDate(data.date)
   if (!date) throw new AiParseError('La fecha no es válida. Usa AAAA-MM-DD.')
   if (dateTooFar(date, today)) throw new AiParseError('La fecha está a más de una semana. Revísala antes de seguir.')
-  const total = asNumber(data.total)
+  const total = asCents(data.total)
   if (total === null) throw new AiParseError('Falta el total.')
   if (total <= 0) throw new AiParseError('El total debe ser mayor a cero.')
   const currency = asString(data.currency)
@@ -128,7 +129,7 @@ export function parseReceipt(raw: string, categories: Category[], today: Date): 
   const items = parseItems(data.items, warnings)
   const summed = roundMoney(items.reduce((sum, item) => sum + item.lineTotal, 0))
   if (items.length > 0 && summed !== roundMoney(total)) {
-    warnings.push(`Los productos suman ${summed.toFixed(2)} y el total es ${roundMoney(total).toFixed(2)}.`)
+    warnings.push(`Los productos suman ${formatAmount(summed)} y el total es ${formatAmount(roundMoney(total))}.`)
   }
   return {
     date,

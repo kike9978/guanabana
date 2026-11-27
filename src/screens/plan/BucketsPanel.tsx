@@ -6,8 +6,8 @@ import type { IncomeSlot, PlannedContribution } from '../../db/types'
 import type { MoneyData } from '../../db/useMoneyData'
 import { formatDate } from '../../lib/format'
 import { roundMoney } from '../../lib/money'
-import { parseAmount } from '../../lib/parseAmount'
-import { type PlanResult } from '../../lib/plan'
+import { parseMoney } from '../../lib/parseAmount'
+import type { PlanResult } from '../../lib/plan'
 import { moneySnapshot } from '../../lib/snapshot'
 import { bucketName, money, SLOT_LABEL, SLOT_OPTIONS } from './shared'
 
@@ -21,7 +21,7 @@ export function ContributionForm({ data, onDone }: { data: MoneyData; onDone: ()
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    const value = parseAmount(amount)
+    const value = parseMoney(amount)
     if (!bucketId) return setError('Elige un apartado.')
     if (value === null || value <= 0) return setError('Escribe un monto mayor a cero.')
     setSaving(true)

@@ -94,8 +94,8 @@ describe('computeRealAvailable', () => {
   })
 
   test('opening balance counts as liquid money', () => {
-    const result = computeRealAvailable({ accounts: [account('o', 'unassigned', 12500.5)], cards: [], buffer: 0 })
-    expect(result.total).toBe(12500.5)
+    const result = computeRealAvailable({ accounts: [account('o', 'unassigned', 1_250_050)], cards: [], buffer: 0 })
+    expect(result.total).toBe(1_250_050)
   })
 
   test('card with a credit balance never adds money', () => {

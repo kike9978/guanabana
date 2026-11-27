@@ -22,7 +22,7 @@ const categories = [
   category('unc', 'Sin categoría', { key: UNCATEGORIZED_KEY }),
 ]
 const account = { uuid: 'bank', updated_at: stamp, name: 'BBVA', type: 'checking', currency: 'MXN', current_balance: 30000, balance_date: '2026-09-01' } as Account
-const tx = (fields: Partial<Transaction>) => ({ uuid: 't', updated_at: stamp, type: 'expense', date: '2026-09-12', amount: 82, currency: 'MXN', account_id: 'bank', cc_id: null, category_id: null, place_id: null, payment_method: 'bank', notes: 'Walmart', source: 'manual', ...fields }) as Transaction
+const tx = (fields: Partial<Transaction>) => ({ uuid: 't', updated_at: stamp, type: 'expense', date: '2026-09-12', amount: 8200, currency: 'MXN', account_id: 'bank', cc_id: null, category_id: null, place_id: null, payment_method: 'bank', notes: 'Walmart', source: 'manual', ...fields }) as Transaction
 
 const receipt = (data: unknown, extra: Record<string, unknown> = {}) =>
   JSON.stringify({ schema_version: '1.0', task: 'parse_receipt', data, warnings: [], confidence: 0.92, ...extra })
@@ -61,7 +61,8 @@ describe('parse receipt', () => {
     const parsed = parseReceipt(receipt(good), categories, today)
     expect(parsed.categoryId).toBe('cine')
     expect(parsed.paymentMethod).toBe('credit_card')
-    expect(parsed.items[0]).toMatchObject({ qty: 2, unit: 'L', lineTotal: 52 })
+    // The model answers in pesos; the app keeps centavos.
+    expect(parsed.items[0]).toMatchObject({ qty: 2, unit: 'L', lineTotal: 5200 })
     expect(parsed.warnings.some((w) => w.includes('52.00'))).toBe(true)
   })
 
@@ -81,7 +82,7 @@ describe('parse receipt', () => {
 })
 
 describe('parse statement', () => {
-  const bill = { uuid: 'rent', updated_at: stamp, name: 'Renta', type: 'bill', amount: 8000, due_day: 2, account_id: 'bank', category_id: null, start_date: '2026-01-01', active: true } as RecurringItem
+  const bill = { uuid: 'rent', updated_at: stamp, name: 'Renta', type: 'bill', amount: 800_000, due_day: 2, account_id: 'bank', category_id: null, start_date: '2026-01-01', active: true } as RecurringItem
   const body = (transactions: unknown[]) => JSON.stringify({ schema_version: '1.0', task: 'parse_bank_statement', data: { account_name: 'bbva', closing_balance: 29000, transactions }, warnings: [], confidence: 0.4 })
 
   test('flags an exact duplicate, a possible one, and a bill', () => {

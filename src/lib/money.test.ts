@@ -1,28 +1,30 @@
 import { describe, expect, test } from 'bun:test'
-import { roundMoney, sumMoney } from './money'
+import { roundMoney, sumMoney, toCents, toPesos } from './money'
 
 describe('roundMoney', () => {
-  test('rounds decimal halves the way they were typed', () => {
-    expect(roundMoney(1.005)).toBe(1.01)
-    expect(roundMoney(1.015)).toBe(1.02)
-    expect(roundMoney(8.345)).toBe(8.35)
-    expect(roundMoney(0.1 + 0.2)).toBe(0.3)
+  test('rounds computed centavos half away from zero', () => {
+    expect(roundMoney(100.5)).toBe(101)
+    expect(roundMoney(100.49999999999999)).toBe(101)
+    expect(roundMoney(100.4)).toBe(100)
+    expect(roundMoney(-100.5)).toBe(-101)
   })
 
-  test('is symmetric around zero and never returns -0', () => {
-    expect(roundMoney(-1.005)).toBe(-1.01)
-    expect(Object.is(roundMoney(-0.001), 0)).toBe(true)
-  })
-
-  test('keeps large balances exact', () => {
-    expect(roundMoney(1_234_567.891)).toBe(1_234_567.89)
+  test('never returns -0', () => {
+    expect(Object.is(roundMoney(-0.1), 0)).toBe(true)
   })
 })
 
-describe('sumMoney', () => {
-  test('adds in centavos', () => {
-    expect(sumMoney([0.1, 0.2, 0.3])).toBe(0.6)
-    expect(sumMoney(Array.from({ length: 1000 }, () => 0.01))).toBe(10)
-    expect(sumMoney([100.1, -0.1])).toBe(100)
+describe('centavos', () => {
+  test('pesos convert exactly', () => {
+    expect(toCents(1.005)).toBe(101)
+    expect(toCents(0.29)).toBe(29)
+    expect(toCents(1_234_567.89)).toBe(123_456_789)
+    expect(toCents(-82)).toBe(-8200)
+    expect(toPesos(123_450)).toBe(1234.5)
+  })
+
+  test('sums are exact', () => {
+    expect(sumMoney([10, 20, 30])).toBe(60)
+    expect(sumMoney(Array.from({ length: 1000 }, () => 1))).toBe(1000)
   })
 })

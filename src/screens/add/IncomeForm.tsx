@@ -8,12 +8,12 @@ import { isoToDate, todayIso } from '../../lib/dates'
 import { formatDate } from '../../lib/format'
 import { pickValid } from '../../lib/forms'
 import { categoryOptions as categoryOptionsFor } from '../../lib/categories'
-import { parseAmount } from '../../lib/parseAmount'
+import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import { CategoryPicker } from '../../components/CategoryPicker'
 import { NeedsAccount } from './NeedsAccount'
 
 export function IncomeForm({ data, onDone, onNext, onOpenAccounts, prefill, editing }: AddFormProps) {
-  const [amount, setAmount] = useState(prefill?.amount !== undefined ? String(prefill.amount) : '')
+  const [amount, setAmount] = useState(prefill?.amount !== undefined ? moneyInput(prefill.amount) : '')
   const [accountId, setAccountId] = useState<string | null>(prefill?.account_id ?? null)
   const [categoryId, setCategoryId] = useState<string | null>(prefill?.category_id ?? null)
   const [date, setDate] = useState(prefill?.date ?? todayIso())
@@ -61,7 +61,7 @@ export function IncomeForm({ data, onDone, onNext, onOpenAccounts, prefill, edit
     event.preventDefault()
     if (!activeAccount) return setError('Elige la cuenta que recibe el ingreso.')
 
-    const value = parseAmount(amount)
+    const value = parseMoney(amount)
     if (value === null || value <= 0) return setError('Escribe un monto mayor a cero.')
 
     setSaving(true)

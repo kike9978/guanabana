@@ -1,6 +1,8 @@
 import type { Item, Place, PriceUnit, TransactionLine } from '../db/types'
 import { dateToIso } from './dates'
-import { roundMoney } from './money'
+import { formatAmount } from './format'
+import { roundMoney, toCents } from './money'
+import { moneyInput } from './parseAmount'
 
 export const PRICE_UNITS: readonly PriceUnit[] = ['pza', 'kg', 'g', 'L', 'ml']
 
@@ -65,7 +67,7 @@ export function matchName<T extends { normalized_name: string }>(name: string, c
   return { exact: null, near }
 }
 
-/** Four decimals, so a price per g or per ml still converts to an exact price per kg or L. */
+/** Centavos per unit, kept to four decimals so a price per g or per ml still converts to an exact price per kg or L. */
 export function unitPrice(lineTotal: number, qty: number | null): number | null {
   return qty !== null && qty > 0 ? Math.round((lineTotal / qty) * 10_000) / 10_000 : null
 }
@@ -76,15 +78,22 @@ export interface LineInput {
   total: string
 }
 
-/** Line total wins; without it, qty × unit price. Unit price is derived from the total so both always agree. */
+/**
+ * Line total wins; without it, qty × unit price. Unit price is derived from the total so both always agree.
+ * `parse` reads plain decimals (quantities and typed pesos); prices and totals come back in centavos.
+ */
 export function resolveLine(
   input: LineInput,
   parse: (value: string) => number | null,
 ): { qty: number | null; unit_price: number | null; line_total: number } | { error: string } {
   const qty = input.qty.trim() ? parse(input.qty) : null
   if (input.qty.trim() && (qty === null || qty <= 0)) return { error: 'La cantidad debe ser mayor a cero.' }
-  const typedTotal = input.total.trim() ? parse(input.total) : null
-  const typedPrice = input.unitPrice.trim() ? parse(input.unitPrice) : null
+  const pesos = (value: string) => {
+    const parsed = value.trim() ? parse(value) : null
+    return parsed === null ? null : toCents(parsed)
+  }
+  const typedTotal = pesos(input.total)
+  const typedPrice = pesos(input.unitPrice)
   const total = typedTotal ?? (typedPrice !== null && qty !== null ? roundMoney(typedPrice * qty) : null)
   if (total === null || total <= 0) return { error: 'Escribe el total o la cantidad y el precio.' }
   return { qty, unit_price: unitPrice(total, qty), line_total: total }
@@ -111,7 +120,7 @@ export function lineToDraft(line: TransactionLine, items: Item[]): LineDraft {
     qty: line.qty === null ? '' : String(line.qty),
     unit: line.unit,
     unitPrice: '',
-    total: String(line.line_total),
+    total: moneyInput(line.line_total),
     itemChoice: line.item_id,
   }
 }
@@ -207,6 +216,7 @@ export function placeName(place: Place | null): string {
   return place ? place.name : NO_PLACE
 }
 
+/** A price in centavos per kg, L, or piece, shown in pesos. */
 export function formatUnitPrice(price: number, family: UnitFamily): string {
-  return `${price.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / ${BASE_UNIT[family]}`
+  return `${formatAmount(price)} / ${BASE_UNIT[family]}`
 }

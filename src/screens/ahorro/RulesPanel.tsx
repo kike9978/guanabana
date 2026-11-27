@@ -1,6 +1,6 @@
 import type { AddPrefill, AddType } from '../../app/navigation'
 import { FooterHint, Panel } from '../../components/hud'
-import { type MoneyData } from '../../db/useMoneyData'
+import type { MoneyData } from '../../db/useMoneyData'
 import { isoToDate } from '../../lib/dates'
 import { incomeRank, isRuleIncome, RULE_LABEL, ruleApplied, ruleMoves } from '../../lib/incomeRules'
 import { formatDate } from '../../lib/format'

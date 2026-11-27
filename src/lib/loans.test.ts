@@ -177,10 +177,10 @@ describe('installments tied to income events', () => {
     expect(incomePeriodsPerYear([everyOther], 'both')).toBe(26)
     expect(incomePeriodsPerYear([everyOther], 'second')).toBe(13)
 
-    const input = { ...loan, frequency: 'per_income' as const, income_slot: 'both' as const, interest: 'fixed_rate' as const, rate_annual: 24, first_due_date: '2026-10-01', installment_count: 2 }
+    const input = { ...loan, principal: 1_200_000, frequency: 'per_income' as const, income_slot: 'both' as const, interest: 'fixed_rate' as const, rate_annual: 24, first_due_date: '2026-10-01', installment_count: 2 }
     const plan = { dates: incomePaydayDates([friday], 'both', input.first_due_date, 2), periodsPerYear: 52 }
     expect(buildSchedule(input, plan).map((row) => row.due_date)).toEqual(plan.dates)
-    expect(buildSchedule(input, plan)[0].interest_part).toBe(55.38)
+    expect(buildSchedule(input, plan)[0].interest_part).toBe(5538)
     expect(periodsFromDates(plan.dates, 12)).toBe(52)
   })
 

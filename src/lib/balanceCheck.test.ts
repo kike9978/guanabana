@@ -44,20 +44,20 @@ const tx = (fields: Partial<Transaction>): Transaction => ({
 })
 
 const movements = [
-  tx({ type: 'income', amount: 1000, account_id: 'acc' }),
-  tx({ type: 'expense', amount: 200.1, account_id: 'acc' }),
-  tx({ type: 'expense', amount: 300, cc_id: 'card' }),
-  tx({ type: 'cc_payment', amount: 100, account_id: 'acc', cc_id: 'card' }),
+  tx({ type: 'income', amount: 100_000, account_id: 'acc' }),
+  tx({ type: 'expense', amount: 20_010, account_id: 'acc' }),
+  tx({ type: 'expense', amount: 30_000, cc_id: 'card' }),
+  tx({ type: 'cc_payment', amount: 10_000, account_id: 'acc', cc_id: 'card' }),
 ]
 
 describe('balance check', () => {
   test('a balance that equals opening plus movements has no drift', () => {
-    expect(findBalanceDrift([account({ opening_balance: 50, current_balance: 749.9 })], [card({ opening_balance: 0, current_balance: 200 })], movements)).toEqual([])
+    expect(findBalanceDrift([account({ opening_balance: 5_000, current_balance: 74_990 })], [card({ opening_balance: 0, current_balance: 20_000 })], movements)).toEqual([])
   })
 
   test('reports a balance that moved without a movement', () => {
-    const drift = findBalanceDrift([account({ opening_balance: 50, current_balance: 949.9 })], [], movements)
-    expect(drift).toEqual([{ store: 'accounts', uuid: 'acc', name: 'Banco', stored: 949.9, expected: 749.9 }])
+    const drift = findBalanceDrift([account({ opening_balance: 5_000, current_balance: 94_990 })], [], movements)
+    expect(drift).toEqual([{ store: 'accounts', uuid: 'acc', name: 'Banco', stored: 94_990, expected: 74_990 }])
   })
 
   test('rows without a baseline are not checked', () => {
@@ -66,8 +66,8 @@ describe('balance check', () => {
 
   test('inferred opening reproduces the stored balance', () => {
     const totals = ledgerTotals(movements)
-    expect(inferredOpening('accounts', account({ current_balance: 749.9 }), totals)).toBe(50)
-    expect(inferredOpening('credit_cards', card({ current_balance: 200 }), totals)).toBe(0)
+    expect(inferredOpening('accounts', account({ current_balance: 74_990 }), totals)).toBe(5_000)
+    expect(inferredOpening('credit_cards', card({ current_balance: 20_000 }), totals)).toBe(0)
   })
 
   test('skips movements missing their account instead of throwing', () => {

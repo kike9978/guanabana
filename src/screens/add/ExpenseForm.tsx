@@ -10,7 +10,7 @@ import { formatDate, formatMoney } from '../../lib/format'
 import { isMsi, MSI_TERMS, msiPurchase, msiSchedule, shortenMsi } from '../../lib/msi'
 import { pickValid } from '../../lib/forms'
 import { categoryOptions as categoryOptionsFor } from '../../lib/categories'
-import { parseAmount } from '../../lib/parseAmount'
+import { moneyInput, parseAmount, parseMoney } from '../../lib/parseAmount'
 import { CategoryPicker } from '../../components/CategoryPicker'
 import { NeedsAccount } from './NeedsAccount'
 import { ProductLines } from './ProductLines'
@@ -39,7 +39,7 @@ const METHOD_FOR_ACCOUNT: Record<AccountType, PaymentMethod | null> = {
 }
 
 export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: AddFormProps) {
-  const [amount, setAmount] = useState(prefill?.amount !== undefined ? String(prefill.amount) : '')
+  const [amount, setAmount] = useState(prefill?.amount !== undefined ? moneyInput(prefill.amount) : '')
   const [method, setMethod] = useState<PaymentMethod | null>(null)
   const [sourceId, setSourceId] = useState<string | null>(prefill?.cc_id ?? prefill?.account_id ?? null)
   const [categoryId, setCategoryId] = useState<string | null>(prefill?.category_id ?? null)
@@ -81,7 +81,7 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
   const fallbackCategory = data.categories.find((c) => c.key === UNCATEGORIZED_KEY)?.uuid ?? null
   const activeCategory = pickValid(categoryId ?? prefillCategory ?? fallbackCategory, categoryOptions)
 
-  const parsedAmount = parseAmount(amount)
+  const parsedAmount = parseMoney(amount)
   const activeCard = activeMethod === 'credit_card' ? data.cards.find((c) => c.uuid === activeSource) : undefined
   const canMsi = Boolean(activeCard) && !prefill?.loan_installment_id && !prefill?.recurring_id && (parsedAmount === null || parsedAmount > 0)
   const months = canMsi ? Number(msiMonths) : MSI_NONE
@@ -104,7 +104,7 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    const value = parseAmount(amount)
+    const value = parseMoney(amount)
     if (value === null || value === 0) return setError('Escribe un monto distinto de cero.')
     if (!activeMethod || !activeSource) return setError('Elige con qué pagaste.')
     if (msiPlansOnCard.length > 0 && shortenChoice === '') return setError('Elige si este reembolso acorta un plan a meses.')

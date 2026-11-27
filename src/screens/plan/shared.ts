@@ -1,14 +1,15 @@
-import { type Tone } from '../../components/hud'
+import type { Tone } from '../../components/hud'
 import type { IncomeSlot, PlanItem } from '../../db/types'
 import type { MoneyData } from '../../db/useMoneyData'
 import { isoToDate } from '../../lib/dates'
 import { formatDate, formatMoney } from '../../lib/format'
-import { type ItemResult, type PlanResult } from '../../lib/plan'
+import type { ItemResult, PlanResult } from '../../lib/plan'
 
 export const money = (value: number) => formatMoney(value, 'MXN')
-export const INCOME_STEP = 500
-export const EXTRA_STEP = 250
-export const DAILY_STEP = 10
+// Slider steps, in centavos.
+export const INCOME_STEP = 50_000
+export const EXTRA_STEP = 25_000
+export const DAILY_STEP = 1_000
 export const MSI_NONE = 1
 export const NEW_ITEM = 'new'
 export const TIGHT_SHARE = 0.1
