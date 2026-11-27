@@ -1,6 +1,6 @@
-import type { BucketMove, Category, IncomeSlot, RecurringItem, SavingsBucket, Transaction } from '../db/types'
+import type { BucketMove, Category, IncomeSlot, RecurringItem, RecurringOverride, SavingsBucket, Transaction } from '../db/types'
 import { topCategoryId } from './categories'
-import { FALLBACK_CYCLE_DAYS, isPlainMonthly, itemOccurrences, mainIncomes, repeatOf, type IncomeCycle } from './cycle'
+import { FALLBACK_CYCLE_DAYS, isPlainMonthly, itemOccurrences, mainIncomes, occurrenceAmount, overrideIndex, repeatOf, type IncomeCycle } from './cycle'
 import { dateToIso, daysBetween, isoToDate } from './dates'
 import { roundMoney } from './money'
 
@@ -243,5 +243,24 @@ export function fitInOrder(amounts: number[], available: number): number[] {
     const fitted = roundMoney(Math.min(amount, room))
     room = roundMoney(room - fitted)
     return fitted
+  })
+}
+/** How close a received amount has to be to a payday's expected amount to be linked without asking. */
+export const LINK_AMOUNT_TOLERANCE = 0.2
+
+/**
+ * The payday an income is preselected for: the nearest match whose expected amount is within 20% of what arrived.
+ * A refund or side payment near payday stays unlinked unless the user picks it, so it never marks the paycheck received.
+ */
+export function suggestedIncomeLink(
+  matches: ScheduledIncomeMatch[],
+  amount: number | null,
+  overrides: RecurringOverride[] = [],
+): ScheduledIncomeMatch | undefined {
+  if (amount === null || amount <= 0) return undefined
+  const adjusted = overrideIndex(overrides)
+  return matches.find((match) => {
+    const expected = occurrenceAmount(match.item, match.occurrence, adjusted)
+    return expected !== null && expected > 0 && Math.abs(amount - expected) <= expected * LINK_AMOUNT_TOLERANCE
   })
 }

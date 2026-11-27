@@ -328,6 +328,11 @@ export function recordWithInstallments(record: Transaction, installments: LoanIn
   return applyLedger({ put: record, installments })
 }
 
+/** Several movements and the installment rows they change, in one write. */
+export function recordManyWithInstallments(records: Transaction[], installments: LoanInstallment[]): Promise<void> {
+  return applyLedger({ putMany: records, installments })
+}
+
 /** A new loan and its schedule; for lent money, also the expense that hands it over. */
 export function recordLoan(loan: Loan, installments: LoanInstallment[], disbursement?: Transaction): Promise<void> {
   return applyLedger({ loan, installments, put: disbursement })
@@ -340,6 +345,17 @@ export function removeLoan(loan: Loan, installmentIds: string[], disbursement?: 
 
 export function recordWithBucketMoves(record: Transaction, bucketMoves: BucketMove[]): Promise<void> {
   return applyLedger({ put: record, bucketMoves })
+}
+
+/** Movements, apartado moves, and wish links built elsewhere, saved as one write. */
+export interface LedgerBatch {
+  records: Transaction[]
+  moves: BucketMove[]
+  planItems?: PlanItem[]
+}
+
+export function recordBatch(batch: LedgerBatch): Promise<void> {
+  return applyLedger({ putMany: batch.records, bucketMoves: batch.moves, planItems: batch.planItems })
 }
 
 /** Several movements and the apartado moves they carry, in one write. */

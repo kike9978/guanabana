@@ -15,7 +15,8 @@ import { AddSheet } from './components/AddSheet'
 import { CommandBar } from './components/CommandBar'
 import { ErrorNotice, StageErrorBoundary, UpdateNotice } from './components/ErrorNotice'
 import { LockGate } from './components/LockGate'
-import { StatusStrip } from './components/StatusStrip'
+import { MenuSheet } from './components/MenuSheet'
+import { StatusStrip, type Crumb } from './components/StatusStrip'
 import { useLocalDb } from './db/useLocalDb'
 import { MoneyDataProvider } from './db/useMoneyData'
 import { Inicio } from './screens/Inicio'
@@ -31,6 +32,19 @@ const Movimientos = lazy(() => import('./screens/Movimientos').then((m) => ({ de
 const Prestamos = lazy(() => import('./screens/Prestamos').then((m) => ({ default: m.Prestamos })))
 const Proyeccion = lazy(() => import('./screens/Proyeccion').then((m) => ({ default: m.Proyeccion })))
 const Tiempo = lazy(() => import('./screens/Tiempo').then((m) => ({ default: m.Tiempo })))
+
+/** The breadcrumb: each ancestor is tappable, the current screen is not. */
+function routeCrumbs(route: Route, go: (route: Route) => void): Crumb[] {
+  const tab = route.kind === 'tab' ? route.tab : route.from
+  const tabCrumb: Crumb = { label: tabLabel(tab), onSelect: route.kind === 'tab' ? undefined : () => go({ kind: 'tab', tab }) }
+  if (route.kind === 'tab') return [tabCrumb]
+  if (route.kind === 'screen') return [tabCrumb, { label: SUB_SCREEN_LABEL[route.screen] }]
+  return [
+    tabCrumb,
+    ...(route.screen ? [{ label: SUB_SCREEN_LABEL[route.screen], onSelect: () => go({ kind: 'screen', screen: route.screen!, from: tab }) }] : []),
+    { label: `${route.editing ? 'Editar' : 'Agregar'} · ${addLabel(route.type)}` },
+  ]
+}
 
 function routePath(route: Route): string[] {
   switch (route.kind) {
@@ -52,6 +66,7 @@ function App() {
   const db = useLocalDb()
   const { route, navigate, back: backTo } = useRouter()
   const [addOpen, setAddOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
 
   const currentTab = route.kind === 'tab' ? route.tab : route.from
   const currentScreen = route.kind === 'screen' ? route.screen : undefined
@@ -61,7 +76,10 @@ function App() {
     setAddOpen(false)
     navigate({ kind: 'add', type, from: currentTab, prefill, screen: currentScreen })
   }
-  const openScreen = (screen: SubScreen) => navigate({ kind: 'screen', screen, from: currentTab })
+  const openScreen = (screen: SubScreen) => {
+    setMenuOpen(false)
+    navigate({ kind: 'screen', screen, from: currentTab })
+  }
   const openAccounts = () => openScreen('accounts')
   const openEdit = (tx: EditableTransaction) =>
     navigate({ kind: 'add', type: tx.type, from: currentTab, prefill: prefillFrom(tx), editing: tx })
@@ -104,7 +122,12 @@ function App() {
     <LockGate>
       <MoneyDataProvider>
         <div className="shell">
-          <StatusStrip path={routePath(route)} db={db} />
+          <StatusStrip
+            path={routeCrumbs(route, (next) => navigate(next))}
+            db={db}
+            onBack={route.kind === 'tab' ? undefined : back}
+            onMenu={() => setMenuOpen(true)}
+          />
           <UpdateNotice />
           <ErrorNotice />
           <main className="stage">
@@ -113,11 +136,13 @@ function App() {
             </StageErrorBoundary>
           </main>
           <CommandBar
-            active={route.kind === 'tab' ? route.tab : null}
+            active={currentTab}
+            onTab={route.kind === 'tab'}
             onSelect={(tab) => navigate({ kind: 'tab', tab })}
             onAdd={() => setAddOpen(true)}
           />
           <AddSheet open={addOpen} onClose={() => setAddOpen(false)} onPick={(type) => openAdd(type)} />
+          <MenuSheet open={menuOpen} onClose={() => setMenuOpen(false)} onPick={openScreen} />
         </div>
       </MoneyDataProvider>
     </LockGate>

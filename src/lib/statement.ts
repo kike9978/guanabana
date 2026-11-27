@@ -79,3 +79,35 @@ export function paymentLabel(card: CreditCard, payment: NextPayment): string {
 export function nextPayments(cards: CreditCard[], transactions: Transaction[], today: Date): Record<string, NextPayment> {
   return Object.fromEntries(cards.map((card) => [card.uuid, nextPayment(card, transactions, today)]))
 }
+
+export interface OverdueCardPayment {
+  card: CreditCard
+  due: Date
+  /** What that statement still asks for: the minimum on a Pago mínimo card with one entered, else the statement. */
+  amount: number
+}
+
+const OVERDUE_CARD_DAYS = 31
+
+/**
+ * The most recent due date that already passed with its statement unpaid. Only cards used in Guanabana before that
+ * due date count, so debt entered when the card was added never shows as a missed payment.
+ */
+export function overdueCardPayments(cards: CreditCard[], transactions: Transaction[], today: Date): OverdueCardPayment[] {
+  const todayIso = dateToIso(today)
+  const oldest = dateToIso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - OVERDUE_CARD_DAYS, 12))
+  return cards.flatMap((card) => {
+    let cut = lastCut(card.statement_day, today)
+    let due = dueAfterCut(card, cut)
+    if (dateToIso(due) >= todayIso) {
+      cut = lastCut(card.statement_day, new Date(cut.getFullYear(), cut.getMonth(), cut.getDate() - 1, 12))
+      due = dueAfterCut(card, cut)
+    }
+    const dueIso = dateToIso(due)
+    if (dueIso >= todayIso || dueIso < oldest) return []
+    if (!transactions.some((tx) => tx.cc_id === card.uuid && tx.date <= dateToIso(cut))) return []
+    const then = nextPayment(card, transactions, due)
+    const owed = card.payment_strategy === 'minimum' && then.minimum !== null ? then.minimum : then.statement
+    return owed > 0 ? [{ card, due, amount: owed }] : []
+  })
+}

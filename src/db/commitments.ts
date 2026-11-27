@@ -1,6 +1,6 @@
-import { isUnscheduled, planExtraPayment, type ExtraMode, type ScheduleRow } from '../lib/loans'
+import { installmentPaymentPlan, isUnscheduled, planExtraPayment, type ExtraMode, type ScheduleRow } from '../lib/loans'
 import { newRecord, writeAcross } from './db'
-import { draftTransaction, recordLoan, recordWithInstallments, removeLoan } from './ledger'
+import { draftTransaction, recordLoan, recordManyWithInstallments, recordWithInstallments, removeLoan } from './ledger'
 import type { Account, Loan, LoanInstallment, RecurringItem, RecurringOverride, Transaction } from './types'
 
 type RecurringFields = Omit<RecurringItem, 'uuid' | 'updated_at'>
@@ -123,4 +123,45 @@ export async function updateLoan(loan: Loan, details: LoanDetails, rows: LoanIns
 export async function setLoanStatus(loan: Loan, status: Loan['status']): Promise<void> {
   const updated: Loan = { ...loan, status, updated_at: new Date().toISOString() }
   await writeAcross([{ store: 'loans', put: [updated] }])
+}
+
+/** The movement fields of an installment payment, as the expense or income form collected them. */
+export type InstallmentPaymentFields = Pick<Transaction, 'amount' | 'date' | 'account_id' | 'cc_id' | 'payment_method' | 'category_id' | 'notes'>
+
+/**
+ * Pays one installment with whatever amount the user typed, in one write:
+ * - exact: the usual payment, linked by `loan_installment_id`;
+ * - less: an abono (`loan_extra_id`) that replaces the installment with one for what is still due, so the rest stays
+ *   reserved and deleting the abono brings the original back;
+ * - more: the installment payment plus an abono extra for the rest, rescheduled with `mode`.
+ */
+export async function payInstallment(
+  loan: Loan,
+  row: LoanInstallment,
+  data: { installments: LoanInstallment[]; transactions: Transaction[] },
+  fields: InstallmentPaymentFields,
+  mode: ExtraMode = 'shorten',
+): Promise<void> {
+  const type = loan.direction === 'borrowed' ? 'expense' : 'income'
+  const plan = installmentPaymentPlan(row, fields.amount)
+  const now = new Date().toISOString()
+
+  if (plan.kind === 'partial') {
+    const record = draftTransaction({ ...fields, type, notes: fields.notes || `Pago parcial ${loan.name}`, loan_extra_id: loan.uuid })
+    const replaced = { ...row, status: 'superseded' as const, replaced_by: record.uuid, updated_at: now }
+    const rest = newRecord<LoanInstallment>({ ...plan.rest, loan_id: loan.uuid, status: 'scheduled', created_by: record.uuid })
+    await recordWithInstallments(record, [replaced, rest])
+    return
+  }
+
+  const payment = draftTransaction({ ...fields, type, amount: plan.kind === 'extra' ? plan.installment : fields.amount, loan_installment_id: row.uuid })
+  if (plan.kind === 'exact') {
+    await recordManyWithInstallments([payment], [])
+    return
+  }
+  const extra = draftTransaction({ ...fields, type, amount: plan.extra, notes: `Abono extra ${loan.name}`, loan_extra_id: loan.uuid })
+  const schedule = planExtraPayment(loan, data.installments, [...data.transactions, payment], plan.extra, mode)
+  const replaced = schedule.replaced.map((open) => ({ ...open, status: 'superseded' as const, replaced_by: extra.uuid, updated_at: now }))
+  const created = schedule.rows.map((next) => newRecord<LoanInstallment>({ ...next, loan_id: loan.uuid, status: 'scheduled', created_by: extra.uuid }))
+  await recordManyWithInstallments([payment, extra], [...replaced, ...created])
 }

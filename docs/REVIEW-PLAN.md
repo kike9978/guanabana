@@ -1,6 +1,6 @@
 # Review plan: money-logic fixes and UX / information architecture
 
-Status: Phase 1 (A1–A5) done · 2026-11-27 · scope: everything on `review-hardening` as of 07237f3 plus the working tree.
+Status: Phases 1–2 done · 2026-11-27 · scope: everything on `review-hardening` as of 07237f3 plus the working tree.
 
 Two parts. **Part A** fixes logic that can make Disponible real wrong or invites data-entry mistakes. **Part B** is the UX review: where options, actions, and starting points live, and whether a redesign is worth it.
 
@@ -131,7 +131,7 @@ Still five tabs plus Agregar, so the command bar doesn't change. Rename "Proyecc
 ## Suggested order
 
 1. **Phase 1 — Correctness (A1–A5).** ✅ Done. Also fixed seven places where the centavos change fed `String(cents)` into peso fields (100× amounts).
-2. **Phase 2 — Cheap wins (A6–A14, P1–P4, P10).** Mostly small and independent. About 3 days.
+2. **Phase 2 — Cheap wins (A6–A14, P1–P4, P10).** ✅ Done. P4 renamed the Ahorro chip to “Cuentas de ahorro” and the Proyección tab to “Planear”. Card payments also default to bank instead of the first account listed.
 3. **Phase 3 — Structure (P5, P6, P9).** Update `docs/PLAN.md` first (screen patterns, tab names), then move screens. About 3–4 days.
 4. **Phase 4 — Guidance (P7, P8).** Setup checklist, undo, search. About 3 days.
 

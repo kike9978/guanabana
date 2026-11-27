@@ -5,7 +5,7 @@ export const TABS = [
   { id: 'tiempo', label: 'Tiempo' },
   { id: 'movimientos', label: 'Movimientos' },
   { id: 'ahorro', label: 'Ahorro' },
-  { id: 'proyeccion', label: 'Proyección' },
+  { id: 'proyeccion', label: 'Planear' },
 ] as const
 
 export type TabId = (typeof TABS)[number]['id']
@@ -61,6 +61,14 @@ export const SUB_SCREEN_LABEL: Record<SubScreen, string> = {
   loans: 'Préstamos',
   settings: 'Ajustes',
 }
+
+/** The ≡ menu: setup screens that belong to no single tab. */
+export const MENU_SCREENS: { id: SubScreen; label: string; hint: string }[] = [
+  { id: 'accounts', label: 'Cuentas y tarjetas', hint: 'Saldos, tarjetas y ajustes de saldo' },
+  { id: 'commitments', label: 'Pagos fijos', hint: 'Días de ingreso y pagos que se repiten' },
+  { id: 'loans', label: 'Préstamos', hint: 'Lo que debes y lo que te deben' },
+  { id: 'settings', label: 'Ajustes y respaldo', hint: 'Colchón, reglas, categorías y respaldo' },
+]
 
 export type Route =
   | { kind: 'tab'; tab: TabId }

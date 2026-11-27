@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import type { CreditCard, Transaction } from '../db/types'
 import { dateToIso } from './dates'
-import { lastCut, nextPayment, statementOpenForPayment } from './statement'
+import { lastCut, nextPayment, overdueCardPayments, statementOpenForPayment } from './statement'
+import { cardEvents } from './upcoming'
 
 const base = { updated_at: '2026-09-29T00:00:00.000Z' }
 
@@ -135,5 +136,31 @@ describe('statementOpenForPayment', () => {
     expect(statementOpenForPayment(card(), day('2026-10-05'))).toBe(true)
     expect(statementOpenForPayment(card(), day('2026-10-25'))).toBe(true)
     expect(statementOpenForPayment(card(), day('2026-10-26'))).toBe(false)
+  })
+})
+
+describe('overdueCardPayments', () => {
+  const today = new Date(2026, 10, 27, 12)
+  const purchase = tx({ uuid: 'p', date: '2026-10-20', amount: 12400 })
+
+  test('a statement left unpaid past its due date is overdue', () => {
+    const [missed] = overdueCardPayments([card()], [purchase], today)
+    expect([dateToIso(missed.due), missed.amount]).toEqual(['2026-11-25', 12400])
+  })
+
+  test('paying the statement clears it', () => {
+    const payment = tx({ uuid: 'pay', type: 'cc_payment', date: '2026-11-20', amount: 12400, account_id: 'bank' })
+    expect(overdueCardPayments([card({ current_balance: 0 })], [purchase, payment], today)).toEqual([])
+  })
+
+  test('debt entered with the card, with no movement before the cut, is never a missed payment', () => {
+    expect(overdueCardPayments([card()], [], today)).toEqual([])
+  })
+})
+
+describe('cardEvents', () => {
+  test('a card asks for its payable balance, not MSI charges still to come', () => {
+    const [due] = cardEvents([card({ payment_strategy: 'full', current_balance: 12000 })], new Date(2026, 10, 20, 12), 10, {}, { card: 9000 })
+    expect(due.amount).toBe(3000)
   })
 })

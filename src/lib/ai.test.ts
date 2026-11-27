@@ -98,6 +98,13 @@ describe('parse statement', () => {
     expect(classifyRow({ date: '2026-09-12', amount: 10, direction: 'in', description: 'Nómina' }, [], [])).toEqual({ duplicate: null, recurringName: null, recurring: null })
   })
 
+  test('a charge posted a few days after the movement typed by hand is a possible duplicate, on the same account only', () => {
+    const row = { date: '2026-09-14', amount: 8200, direction: 'out' as const, description: 'WALMART SUC 12' }
+    expect(classifyRow(row, [tx({})], []).duplicate).toBe('possible')
+    expect(classifyRow(row, [tx({})], [], 'other').duplicate).toBeNull()
+    expect(classifyRow({ ...row, date: '2026-09-17' }, [tx({})], []).duplicate).toBeNull()
+  })
+
   test('a bill occurrence already registered is not linked again', () => {
     const paid = { ...tx({}), recurring_id: 'rent', occurrence: '2026-09-02' }
     const row = classifyRow({ date: '2026-09-02', amount: 800_000, direction: 'out', description: 'Pago renta' }, [paid], [bill])

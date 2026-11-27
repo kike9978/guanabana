@@ -49,6 +49,52 @@
   text-overflow: ellipsis;
 }
 
+.status-sep {
+  color: var(--ink-dim);
+}
+
+.status-crumb {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cyan);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.status-crumb:hover,
+.status-crumb:focus-visible {
+  color: var(--cyan-bright);
+}
+
+.status-back,
+.status-menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--cyan);
+  cursor: pointer;
+}
+
+.status-back:hover,
+.status-menu:hover,
+.status-back:focus-visible,
+.status-menu:focus-visible {
+  border-color: var(--line-strong);
+  color: var(--cyan-bright);
+}
+
 .status-meter {
   display: flex;
   align-items: center;
@@ -1403,6 +1449,12 @@ select.input option {
   color: var(--cyan-bright);
 }
 
+/* The tab a form or setup screen was opened from: lit, but quieter than the current page. */
+.command[aria-current='true'] {
+  border-bottom-color: var(--line-strong);
+  color: var(--cyan);
+}
+
 .command-add {
   color: var(--cyan);
   border-left: 1px solid var(--line);
@@ -1453,6 +1505,12 @@ select.input option {
   text-align: left;
 }
 
+.sheet-item .dim {
+  margin-left: auto;
+  font-size: var(--text-label);
+  text-align: right;
+}
+
 .sheet-item:hover,
 .sheet-item:focus-visible {
   background: var(--panel-active);
@@ -1490,4 +1548,11 @@ select.input option {
 .update-strip {
   border-color: var(--cyan);
   color: var(--cyan);
+}
+
+/* Key glyphs mirror a keyboard. On a touch screen they mean nothing and crowd the labels. */
+@media (hover: none) and (pointer: coarse) {
+  .key-glyph {
+    display: none;
+  }
 }

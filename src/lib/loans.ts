@@ -306,3 +306,40 @@ export function reschedule(loan: Loan, open: ScheduleRow[], remaining: number, m
     periods === undefined ? [] : { dates: open.map((row) => row.due_date), periodsPerYear: periods },
   ).map((row, index) => ({ ...row, due_date: open[index].due_date }))
 }
+
+/**
+ * What paying `amount` against one installment does. Less than the installment leaves a smaller installment open
+ * (principal first, interest stays due); more pays it and the rest becomes an abono extra.
+ */
+export type InstallmentPaymentPlan =
+  | { kind: 'exact' }
+  | { kind: 'partial'; paid: number; rest: ScheduleRow }
+  | { kind: 'extra'; installment: number; extra: number }
+
+export function installmentPaymentPlan(row: LoanInstallment, amount: number): InstallmentPaymentPlan {
+  if (amount === row.amount || amount <= 0) return { kind: 'exact' }
+  if (amount > row.amount) return { kind: 'extra', installment: row.amount, extra: roundMoney(amount - row.amount) }
+  const fromPrincipal = Math.min(amount, row.principal_part)
+  const fromInterest = roundMoney(amount - fromPrincipal)
+  return {
+    kind: 'partial',
+    paid: amount,
+    rest: {
+      due_date: row.due_date,
+      amount: roundMoney(row.amount - amount),
+      principal_part: roundMoney(row.principal_part - fromPrincipal),
+      interest_part: roundMoney(row.interest_part - fromInterest),
+    },
+  }
+}
+
+/** The installment a Pagar cuota / Registrar cobro form is paying, while it still exists and is open. */
+export function installmentBeingPaid(
+  data: { installments: LoanInstallment[]; loans: Loan[] },
+  installmentId: string | undefined,
+): { loan: Loan; row: LoanInstallment } | null {
+  if (!installmentId) return null
+  const row = data.installments.find((r) => r.uuid === installmentId && r.status === 'scheduled')
+  const loan = row && data.loans.find((l) => l.uuid === row.loan_id)
+  return row && loan ? { loan, row } : null
+}

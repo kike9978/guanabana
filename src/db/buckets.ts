@@ -3,7 +3,7 @@ import { todayIso } from '../lib/dates'
 import { roundMoney } from '../lib/money'
 import { reconcileBalance } from './accounts'
 import { newRecord, putMany, writeAcross } from './db'
-import { draftTransaction, recordManyWithBucketMoves, recordWithBucketMoves } from './ledger'
+import { draftTransaction, recordManyWithBucketMoves, recordWithBucketMoves, type LedgerBatch } from './ledger'
 import type { Account, BucketMove, BucketMoveSource, SavingsBucket, Settings, Transaction } from './types'
 
 export const BUCKET_SOURCE_LABEL: Record<BucketMoveSource, string> = {
@@ -51,8 +51,7 @@ export async function transferBetweenBuckets(from: SavingsBucket, to: SavingsBuc
 const linkedMove = (bucket: SavingsBucket, amount: number, reason: string, txId: string, date: string) =>
   newRecord<BucketMove>({ bucket_id: bucket.uuid, amount, reason, source: 'manual', date, income_tx_id: null, tx_id: txId })
 
-/** One account transfer and the apartado moves it carries, in one write. Deleting the transfer reverses the moves. */
-export async function transferWithBuckets(fields: {
+interface BucketTransferFields {
   from: Account
   to: Account
   amount: number
@@ -61,7 +60,16 @@ export async function transferWithBuckets(fields: {
   reason: string
   fromBucket?: SavingsBucket | null
   toBucket?: SavingsBucket | null
-}): Promise<void> {
+}
+
+/** One account transfer and the apartado moves it carries, in one write. Deleting the transfer reverses the moves. */
+export async function transferWithBuckets(fields: BucketTransferFields): Promise<void> {
+  const batch = transferWithBucketsBatch(fields)
+  await recordWithBucketMoves(batch.records[0], batch.moves)
+}
+
+/** The rows of `transferWithBuckets`, for a caller that saves them together with its own movement. */
+export function transferWithBucketsBatch(fields: BucketTransferFields): LedgerBatch {
   const date = fields.date ?? todayIso()
   const transfer = draftTransaction({
     type: 'transfer',
@@ -76,11 +84,16 @@ export async function transferWithBuckets(fields: {
     fields.fromBucket ? linkedMove(fields.fromBucket, -fields.amount, fields.reason, transfer.uuid, date) : null,
     fields.toBucket ? linkedMove(fields.toBucket, fields.amount, fields.reason, transfer.uuid, date) : null,
   ].filter((move) => move !== null)
-  await recordWithBucketMoves(transfer, moves)
+  return { records: [transfer], moves }
 }
 
 export function fundFromBucket(fields: { bucket: SavingsBucket; from: Account; to: Account; amount: number; reason: string }): Promise<void> {
   return transferWithBuckets({ ...fields, notes: `Desde el apartado ${fields.bucket.name}`, fromBucket: fields.bucket })
+}
+
+/** Rows that bring money out of an apartado's savings account, saved by the caller with its own movement. */
+export function fundFromBucketBatch(fields: { bucket: SavingsBucket; from: Account; to: Account; amount: number; reason: string }): LedgerBatch {
+  return transferWithBucketsBatch({ ...fields, notes: `Desde el apartado ${fields.bucket.name}`, fromBucket: fields.bucket })
 }
 
 export function depositToBucket(fields: { bucket: SavingsBucket; from: Account; to: Account; amount: number; reason: string }): Promise<void> {

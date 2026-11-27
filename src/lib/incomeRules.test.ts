@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { BucketMove, Category, RecurringItem, SavingsBucket, Transaction } from '../db/types'
 import { incomeCycle } from './cycle'
 import {
+  suggestedIncomeLink,
   customShares,
   fitInOrder,
   incomeRank,
@@ -168,5 +169,22 @@ describe('pending rule prompt', () => {
     const open = incomeCycle([], today)
     const result = pendingRuleIncomes([tx('a', '2026-09-05'), tx('b', '2026-09-01')], [main], [], [], open, null, today)
     expect(result.map((p) => [p.income.uuid, p.rule])).toEqual([['a', null]])
+  })
+})
+
+describe('suggestedIncomeLink', () => {
+  const pay = { uuid: 'q', updated_at: '', name: 'Quincena', type: 'income', amount: 1_500_000, due_day: 15, account_id: null, category_id: null, start_date: '2026-01-01', active: true } as RecurringItem
+  const matches = [{ item: pay, occurrence: '2026-11-15', distance: 1 }]
+
+  test('links only an amount close to what the payday expects', () => {
+    expect(suggestedIncomeLink(matches, 1_480_000)?.item.uuid).toBe('q')
+    expect(suggestedIncomeLink(matches, 30_000)).toBeUndefined()
+    expect(suggestedIncomeLink(matches, null)).toBeUndefined()
+  })
+
+  test('uses the adjusted amount for that date', () => {
+    const bonus = [{ uuid: 'o', updated_at: '', recurring_id: 'q', occurrence: '2026-11-15', amount: 3_000_000 }]
+    expect(suggestedIncomeLink(matches, 2_900_000, bonus)?.item.uuid).toBe('q')
+    expect(suggestedIncomeLink(matches, 1_500_000, bonus)).toBeUndefined()
   })
 })

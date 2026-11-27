@@ -4,6 +4,7 @@ import { cycleProgress, incomeCycle } from '../lib/cycle'
 import { daysBetween } from '../lib/dates'
 import { formatTime } from '../lib/format'
 import { useClock } from '../lib/useClock'
+import { Icon } from './Icon'
 
 const DB_LABEL: Record<DbStatus['state'], string> = {
   opening: 'Abriendo datos',
@@ -17,7 +18,13 @@ function daysLabel(days: number): string {
   return `En ${days} días`
 }
 
-export function StatusStrip({ path, db }: { path: string[]; db: DbStatus }) {
+export interface Crumb {
+  label: string
+  /** Absent on the last crumb, the screen you are on. */
+  onSelect?: () => void
+}
+
+export function StatusStrip({ path, db, onBack, onMenu }: { path: Crumb[]; db: DbStatus; onBack?: () => void; onMenu: () => void }) {
   const now = useClock()
   const { recurring, overrides } = useMoneyData()
   const cycle = incomeCycle(recurring, now, overrides)
@@ -26,9 +33,27 @@ export function StatusStrip({ path, db }: { path: string[]; db: DbStatus }) {
 
   return (
     <header className="status-strip">
+      {onBack && (
+        <button type="button" className="status-back" aria-label="Volver" onClick={onBack}>
+          <Icon name="back" size={18} />
+        </button>
+      )}
       <div className="status-id">
         <span className="status-version">GUANABANA VER 0.1</span>
-        <span className="status-path">{path.join(' › ')}</span>
+        <nav className="status-path" aria-label="Ruta">
+          {path.map((crumb, index) => (
+            <span key={`${crumb.label}-${index}`}>
+              {index > 0 && <span className="status-sep"> › </span>}
+              {crumb.onSelect ? (
+                <button type="button" className="status-crumb" onClick={crumb.onSelect}>
+                  {crumb.label}
+                </button>
+              ) : (
+                <span aria-current="page">{crumb.label}</span>
+              )}
+            </span>
+          ))}
+        </nav>
       </div>
 
       <div className="status-meter" aria-label={cycle.nextIncome ? `Próximo ingreso: ${value}` : 'Próximo ingreso: sin fecha'}>
@@ -46,6 +71,9 @@ export function StatusStrip({ path, db }: { path: string[]; db: DbStatus }) {
         <time className="status-clock" dateTime={now.toISOString()}>
           {formatTime(now)}
         </time>
+        <button type="button" className="status-menu" aria-label="Menú" aria-haspopup="dialog" onClick={onMenu}>
+          <Icon name="menu" size={18} />
+        </button>
       </div>
     </header>
   )

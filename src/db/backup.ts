@@ -1,4 +1,5 @@
 import { complete, notifyChange, openDb, settle, STORES, type StoreName } from './db'
+import { LAST_BACKUP_KEY, lastBackupAt } from './backupReminder'
 import { runDataMigrations } from './migrations'
 import { MONEY_FIELDS, pesosToCents } from './moneyFields'
 import type { BaseRecord, Transaction } from './types'
@@ -7,7 +8,6 @@ const BACKUP_APP = 'guanabana'
 /** 1 stored pesos; 2 stores integer centavos. Format 1 files still restore: they are converted when read. */
 const BACKUP_FORMAT = 2
 const PESOS_FORMAT = 1
-const LAST_BACKUP_KEY = 'guanabana:last-backup'
 
 export interface Backup {
   app: typeof BACKUP_APP
@@ -100,9 +100,7 @@ export async function downloadBackup(passphrase?: string): Promise<void> {
   localStorage.setItem(LAST_BACKUP_KEY, backup.exported_at)
 }
 
-export function lastBackupAt(): string | null {
-  return localStorage.getItem(LAST_BACKUP_KEY)
-}
+export { lastBackupAt }
 
 // ---------- Import and validation ----------
 

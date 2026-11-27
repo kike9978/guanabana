@@ -1,17 +1,21 @@
 import { useState, type FormEvent } from 'react'
 import { AmountField, ChoiceField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../../components/fields'
-import { ACCOUNT_TYPE_LABEL, selectable } from '../../db/accounts'
+import { ACCOUNT_TYPE_LABEL, byDefaultOrder, selectable } from '../../db/accounts'
 import { saveTransaction, saveErrorMessage } from '../../db/ledger'
-import { incomeRank, isRuleIncome, ruleMoves, scheduledIncomeMatches } from '../../lib/incomeRules'
+import { isMainIncome } from '../../lib/cycle'
+import { incomeRank, isRuleIncome, ruleMoves, scheduledIncomeMatches, suggestedIncomeLink } from '../../lib/incomeRules'
 import { sumMoney } from '../../lib/money'
 import type { AddFormProps } from './formProps'
 import { isoToDate, todayIso } from '../../lib/dates'
 import { formatDate, formatMoney } from '../../lib/format'
-import { pickValid } from '../../lib/forms'
+import { FUTURE_DATE, pickValid } from '../../lib/forms'
 import { categoryOptions as categoryOptionsFor } from '../../lib/categories'
 import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import { CategoryPicker } from '../../components/CategoryPicker'
 import { NeedsAccount } from './NeedsAccount'
+import { InstallmentPaymentNote } from './InstallmentPayment'
+import { payInstallment } from '../../db/commitments'
+import { installmentBeingPaid, type ExtraMode } from '../../lib/loans'
 
 export function IncomeForm({ data, onDone, onNext, onOpenAccounts, prefill, editing }: AddFormProps) {
   const [amount, setAmount] = useState(prefill?.amount !== undefined ? moneyInput(prefill.amount) : '')
@@ -20,17 +24,19 @@ export function IncomeForm({ data, onDone, onNext, onOpenAccounts, prefill, edit
   const [date, setDate] = useState(prefill?.date ?? todayIso())
   const [notes, setNotes] = useState(prefill?.notes ?? '')
   const [link, setLink] = useState<string | null>(null)
-  const prefillCategory = data.categories.find((c) => c.key === (prefill?.category_key ?? 'contract_income'))?.uuid ?? null
+  const categoryByKey = (key: string) => data.categories.find((c) => c.key === key)?.uuid ?? null
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [ruleChoice, setRuleChoice] = useState<'redo' | 'keep'>('redo')
+  const [extraMode, setExtraMode] = useState<ExtraMode>('shorten')
+  const installment = editing ? null : installmentBeingPaid(data, prefill?.loan_installment_id)
 
+  // Bank and cash first: income rarely lands in a savings account, so it is never the default by list order.
   const accountOptions = selectable(data.accounts, [prefill?.account_id])
     .filter((a) => a.type !== 'unassigned')
+    .sort(byDefaultOrder)
     .map((a) => ({ value: a.uuid, label: `${a.name} · ${ACCOUNT_TYPE_LABEL[a.type]}` }))
   const categoryOptions = categoryOptionsFor(data.categories, 'income', [prefill?.category_id])
-  const activeAccount = pickValid(accountId, accountOptions)
-  const activeCategory = pickValid(categoryId ?? prefillCategory, categoryOptions)
 
   const fixedLink = Boolean(prefill?.loan_installment_id || (prefill?.recurring_id && !editing))
   const matches = fixedLink ? [] : scheduledIncomeMatches(data.recurring, data.transactions, date, editing?.uuid)
@@ -41,14 +47,27 @@ export function IncomeForm({ data, onDone, onNext, onOpenAccounts, prefill, edit
     })),
     { value: '', label: 'No es un pago programado' },
   ]
+  const key = (match: { item: { uuid: string }; occurrence: string }) => `${match.item.uuid}|${match.occurrence}`
+  const suggested = suggestedIncomeLink(matches, parseMoney(amount), data.overrides)
   const editingLink = editing?.recurring_id && editing.occurrence ? `${editing.recurring_id}|${editing.occurrence}` : null
-  const chosenLink = link ?? editingLink ?? (editing ? '' : linkOptions[0].value)
-  const activeLink = fixedLink ? null : linkOptions.some((option) => option.value === chosenLink) ? chosenLink : editing ? '' : linkOptions[0].value
+  const chosenLink = link ?? editingLink ?? (editing ? '' : suggested ? key(suggested) : '')
+  const activeLink = fixedLink ? null : linkOptions.some((option) => option.value === chosenLink) ? chosenLink : ''
+  const linkedMatch = matches.find((match) => key(match) === activeLink)
   const [linkedId, linkedOccurrence] = fixedLink
     ? [prefill?.recurring_id ?? null, prefill?.occurrence ?? null]
-    : activeLink
-      ? activeLink.split('|')
+    : linkedMatch
+      ? [linkedMatch.item.uuid, linkedMatch.occurrence]
       : [null, null]
+
+  // A payday fills in its own account and category. Otherwise the category is Otros ingresos, so a refund or gift
+  // is never treated as salary and never opens the savings rules.
+  const linkedItem = linkedMatch?.item
+  const defaultCategory =
+    (prefill?.category_key ? categoryByKey(prefill.category_key) : null) ??
+    linkedItem?.category_id ??
+    categoryByKey(linkedItem && isMainIncome(linkedItem) ? 'contract_income' : 'other_income')
+  const activeAccount = pickValid(accountId ?? linkedItem?.account_id ?? null, accountOptions)
+  const activeCategory = pickValid(categoryId ?? defaultCategory, categoryOptions)
 
   if (data.loaded && accountOptions.length === 0) {
     return <NeedsAccount onOpenAccounts={onOpenAccounts} message="Agrega una cuenta de banco o efectivo para recibir ingresos." />
@@ -70,10 +89,31 @@ export function IncomeForm({ data, onDone, onNext, onOpenAccounts, prefill, edit
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (date > todayIso()) return setError(FUTURE_DATE)
     if (!activeAccount) return setError('Elige la cuenta que recibe el ingreso.')
 
     const value = parseMoney(amount)
     if (value === null || value <= 0) return setError('Escribe un monto mayor a cero.')
+
+    if (installment) {
+      setSaving(true)
+      try {
+        await payInstallment(installment.loan, installment.row, data, {
+          amount: value,
+          date,
+          account_id: activeAccount,
+          cc_id: null,
+          payment_method: null,
+          category_id: activeCategory ?? null,
+          notes: notes.trim(),
+        }, extraMode)
+        onDone()
+      } catch (cause) {
+        setError(saveErrorMessage(cause))
+        setSaving(false)
+      }
+      return
+    }
 
     setSaving(true)
     try {
@@ -108,14 +148,19 @@ export function IncomeForm({ data, onDone, onNext, onOpenAccounts, prefill, edit
       {activeCategory && (
         <CategoryPicker label="Tipo" categories={data.categories} kind="income" value={activeCategory} onChange={setCategoryId} keep={[prefill?.category_id]} />
       )}
-      <TextField label="Fecha" type="date" value={date} onChange={setDate} mono />
+      <TextField label="Fecha" type="date" value={date} onChange={setDate} max={todayIso()} mono />
       {matches.length > 0 && activeLink !== null && (
         <>
           <SelectField label="Pago programado" value={activeLink} onChange={setLink} options={linkOptions} />
-          <FieldNote>Así ese ingreso ya no aparece como pendiente en Inicio y Tiempo.</FieldNote>
+          <FieldNote>
+            {linkedMatch
+              ? 'Así ese ingreso ya no aparece como pendiente en Inicio y Tiempo.'
+              : 'Si este dinero es uno de tus ingresos programados, elígelo para que deje de aparecer como pendiente.'}
+          </FieldNote>
         </>
       )}
       <TextField label="Nota" value={notes} onChange={setNotes} placeholder="Opcional" />
+      {installment && <InstallmentPaymentNote target={installment} amount={parseMoney(amount)} mode={extraMode} onMode={setExtraMode} />}
       {editing && <FieldNote>Al guardar se revierte el saldo anterior y se aplica el nuevo.</FieldNote>}
       {ruleInputsChanged && (
         <>

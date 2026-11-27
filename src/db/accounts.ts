@@ -50,21 +50,37 @@ export async function saveOpeningBalance(amount: number, balanceDate: string): P
   await putMany('accounts', [record])
 }
 
-export async function createAccount(fields: { name: string; type: Exclude<AccountType, 'unassigned'>; balance: number }) {
-  await putMany('accounts', [
-    newRecord<Account>({
-      name: fields.name,
-      type: fields.type,
-      currency: 'MXN',
-      current_balance: fields.balance,
-      opening_balance: fields.balance,
-      balance_date: todayIso(),
-    }),
-  ])
+/**
+ * With `fromOpening`, the balance is money already counted in Saldo sin origen: the account starts at 0 and a
+ * transfer moves it, so it is not counted twice. Without it, the balance is money the app didn't know about.
+ */
+export async function createAccount(fields: { name: string; type: Exclude<AccountType, 'unassigned'>; balance: number; fromOpening?: Account }) {
+  const moved = fields.fromOpening ? fields.balance : 0
+  const account = newRecord<Account>({
+    name: fields.name,
+    type: fields.type,
+    currency: 'MXN',
+    current_balance: fields.balance - moved,
+    opening_balance: fields.balance - moved,
+    balance_date: todayIso(),
+  })
+  await putMany('accounts', [account])
+  if (fields.fromOpening && moved > 0) {
+    await recordTransaction(
+      draftTransaction({ type: 'transfer', amount: moved, date: todayIso(), account_id: fields.fromOpening.uuid, to_account_id: account.uuid, notes: 'Saldo sin origen asignado' }),
+    )
+  }
 }
 
 export async function createCard(fields: Omit<CreditCard, 'uuid' | 'updated_at'>) {
   await putMany('credit_cards', [newRecord<CreditCard>({ ...fields, opening_balance: fields.current_balance })])
+}
+
+const DEFAULT_ORDER: Record<Account['type'], number> = { checking: 0, cash: 1, unassigned: 2, savings: 3 }
+
+/** Order for account pickers whose first option is the default: bank, then cash, never a savings account first. */
+export function byDefaultOrder(a: Pick<Account, 'type'>, b: Pick<Account, 'type'>): number {
+  return DEFAULT_ORDER[a.type] - DEFAULT_ORDER[b.type]
 }
 
 export function selectable<T extends { uuid: string; archived?: boolean }>(records: T[], keep?: (string | null | undefined)[]): T[] {

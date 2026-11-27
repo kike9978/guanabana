@@ -6,6 +6,7 @@ import { OpeningBalancePanel } from '../components/OpeningBalancePanel'
 import { StageHeader } from '../components/StageHeader'
 import { findOpeningAccount, isLiquid } from '../db/accounts'
 import { FieldError } from '../components/fields'
+import { backupReminderDue, snoozeBackupReminder } from '../db/backupReminder'
 import { updateSettings } from '../db/buckets'
 import type { Account } from '../db/types'
 import { useMoneyData, useMoneySnapshot, type MoneyData } from '../db/useMoneyData'
@@ -18,7 +19,7 @@ import { formatAmount, formatDate, formatMoney } from '../lib/format'
 import { outstanding } from '../lib/loans'
 import { roundMoney } from '../lib/money'
 import { realAvailableTone } from '../lib/realAvailable'
-import { nextPayments, paymentLabel } from '../lib/statement'
+import { nextPayments, overdueCardPayments, paymentLabel } from '../lib/statement'
 import { adjustedNote, adjustLabel, canAdjust, timeline, type TimelineEvent } from '../lib/timeline'
 
 const UPCOMING_DAYS = 14
@@ -79,6 +80,28 @@ function CashReviewPanel({ review, data, onAdd }: { review: CashReview; data: Mo
           {error && <FieldError>{error}</FieldError>}
         </>
       )}
+    </Panel>
+  )
+}
+
+function BackupReminderPanel({ last, onBackup, onSnooze }: { last: string | null; onBackup: () => void; onSnooze: () => void }) {
+  return (
+    <Panel title="Respaldo">
+      <FooterHint>
+        {last
+          ? `Tu último respaldo fue el ${formatDate(new Date(last))}. Tus datos solo viven en este dispositivo: si se pierde o se borra el navegador, se pierden.`
+          : 'Aún no tienes respaldo. Tus datos solo viven en este dispositivo: si se pierde o se borra el navegador, se pierden.'}
+      </FooterHint>
+      <div className="verb-row">
+        <button type="button" className="verb-button verb-primary" onClick={onBackup}>
+          <span className="key-glyph">R</span>
+          Hacer respaldo
+        </button>
+        <button type="button" className="verb-button" onClick={onSnooze}>
+          <span className="key-glyph">N</span>
+          Ahora no
+        </button>
+      </div>
     </Panel>
   )
 }
@@ -147,6 +170,7 @@ export function Inicio({
   const data = useMoneyData()
   const [selected, setSelected] = useState<string | null>(null)
   const [adjusting, setAdjusting] = useState<string | null>(null)
+  const [backupDue, setBackupDue] = useState(() => backupReminderDue())
   const accounts = data.accounts.filter((a) => !a.archived || a.current_balance !== 0)
   const cards = data.cards.filter((c) => !c.archived || c.current_balance !== 0)
   const now = new Date()
@@ -170,10 +194,14 @@ export function Inicio({
       )
     : []
 
-  const overdueFrom = commitments.filter((item) => item.overdue).reduce((min, item) => (item.date < min ? item.date : min), cycle.start)
+  const overdueDates = [
+    ...commitments.filter((item) => item.overdue).map((item) => item.date),
+    ...overdueCardPayments(cards.filter((card) => !card.archived), data.transactions, now).map((missed) => missed.due),
+  ]
+  const overdueFrom = overdueDates.reduce((min, date) => (date < min ? date : min), cycle.start)
   const windowEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + UPCOMING_DAYS + 1)
   const upcoming = timeline(data, overdueFrom < today ? overdueFrom : today, windowEnd).filter(
-    (event) => !event.paid && (event.date >= today || ((event.kind === 'bill' || event.kind === 'loan') && event.amount !== 0)),
+    (event) => !event.paid && (event.date >= today || ((event.kind === 'bill' || event.kind === 'loan' || event.kind === 'cc_due') && event.amount !== 0)),
   )
   const selectedEvent = upcoming.find((event) => event.key === selected)
 
@@ -214,7 +242,8 @@ export function Inicio({
     ...(owedToMe > 0 ? [{ id: 'owed', label: 'Te deben', value: money(owedToMe) }] : []),
     {
       id: 'savings',
-      label: 'Ahorro',
+      // Savings accounts, not apartados: those live in the Ahorro tab.
+      label: 'Cuentas de ahorro',
       value: accounts.some((a) => !isLiquid(a)) ? money(accounts.filter((a) => !isLiquid(a)).reduce((sum, a) => sum + a.current_balance, 0)) : '—',
     },
   ]
@@ -247,6 +276,16 @@ export function Inicio({
           </button>
         </div>
         {showOpening && <OpeningBalancePanel key={opening?.updated_at ?? 'new'} opening={opening} />}
+        {backupDue && data.transactions.length > 0 && (
+          <BackupReminderPanel
+            last={backupDue.last}
+            onBackup={() => onOpenScreen('settings')}
+            onSnooze={() => {
+              snoozeBackupReminder()
+              setBackupDue(null)
+            }}
+          />
+        )}
         {pendingRules.length > 0 && <PendingRulePanel pending={pendingRules} data={data} onAdd={onAdd} />}
         {cashReviews.map((review) => (
           <CashReviewPanel key={review.account.uuid} review={review} data={data} onAdd={onAdd} />

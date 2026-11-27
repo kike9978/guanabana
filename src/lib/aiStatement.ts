@@ -1,6 +1,6 @@
 import type { Account, RecurringItem, Transaction } from '../db/types'
 import { itemOccurrences } from './cycle'
-import { dateToIso, isoToDate } from './dates'
+import { dateToIso, daysBetween, isoToDate } from './dates'
 import { normalizeName } from './priceBook'
 import { roundMoney } from './money'
 import { AiParseError, asCents, asString, dateTooFar, isoDate, readEnvelope, readFieldConfidence, type FieldConfidence } from './aiEnvelope'
@@ -51,13 +51,23 @@ function sameText(description: string, notes: string): boolean {
   return left === right || left.includes(right) || right.includes(left)
 }
 
+const DUPLICATE_WINDOW_DAYS = 3
+
 export function classifyRow(
   row: { date: string; amount: number; direction: 'out' | 'in'; description: string },
   transactions: Transaction[],
   recurring: RecurringItem[],
+  accountId: string | null = null,
 ): Pick<StatementRow, 'duplicate' | 'recurringName' | 'recurring'> {
-  const sameDay = transactions.filter((tx) => tx.date === row.date && tx.amount === row.amount && (row.direction === 'out' ? tx.type === 'expense' : tx.type === 'income'))
-  const exact = sameDay.some((tx) => sameText(row.description, tx.notes))
+  // Banks post a day or more after the purchase, so a movement typed by hand can sit a few days off.
+  const near = transactions.filter(
+    (tx) =>
+      tx.amount === row.amount &&
+      (row.direction === 'out' ? tx.type === 'expense' : tx.type === 'income') &&
+      (accountId === null || tx.account_id === accountId) &&
+      Math.abs(daysBetween(isoToDate(tx.date), isoToDate(row.date))) <= DUPLICATE_WINDOW_DAYS,
+  )
+  const exact = near.some((tx) => tx.date === row.date && sameText(row.description, tx.notes))
   const recorded = new Set(transactions.filter((tx) => tx.recurring_id && tx.occurrence).map((tx) => `${tx.recurring_id}|${tx.occurrence}`))
   const day = isoToDate(row.date)
   const from = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 2, 12)
@@ -73,7 +83,7 @@ export function classifyRow(
   })
   const occurrence = bill ? occurrenceOf(bill)! : null
   return {
-    duplicate: exact ? 'exact' : sameDay.length > 0 ? 'possible' : null,
+    duplicate: exact ? 'exact' : near.length > 0 ? 'possible' : null,
     recurringName: bill?.name ?? null,
     recurring: bill && occurrence ? { id: bill.uuid, occurrence, categoryId: bill.category_id } : null,
   }
@@ -83,6 +93,9 @@ export function parseStatement(raw: string, context: { accounts: Account[]; tran
   const envelope = readEnvelope(raw, 'parse_bank_statement')
   const data = envelope.data
   const warnings = [...envelope.warnings]
+  const accountName = asString(data.account_name)
+  const matches = accountName ? context.accounts.filter((a) => !a.archived && a.type === 'checking' && normalizeName(a.name) === normalizeName(accountName)) : []
+  const matchedAccountId = matches.length === 1 ? matches[0].uuid : null
   const list = data.transactions
   if (!Array.isArray(list) || list.length === 0) throw new AiParseError('El estado no trae movimientos.')
   const rows: StatementRow[] = []
@@ -98,10 +111,8 @@ export function parseStatement(raw: string, context: { accounts: Account[]; tran
     if (!direction) throw new AiParseError(`El movimiento ${index + 1} no dice si es cargo o abono.`)
     const description = asString(record.description) ?? ''
     const row = { date, amount: roundMoney(Math.abs(amount)), direction, description }
-    rows.push({ key: `${date}-${index}`, ...row, ...classifyRow(row, context.transactions, context.recurring) })
+    rows.push({ key: `${date}-${index}`, ...row, ...classifyRow(row, context.transactions, context.recurring, matchedAccountId) })
   })
-  const accountName = asString(data.account_name)
-  const matches = accountName ? context.accounts.filter((a) => !a.archived && a.type === 'checking' && normalizeName(a.name) === normalizeName(accountName)) : []
   const periodStart = data.period_start === undefined ? null : isoDate(data.period_start)
   const periodEnd = data.period_end === undefined ? null : isoDate(data.period_end)
   if (data.period_start !== undefined && !periodStart) warnings.push('El inicio del periodo no es una fecha válida.')
@@ -115,6 +126,6 @@ export function parseStatement(raw: string, context: { accounts: Account[]; tran
     warnings,
     confidence: envelope.confidence,
     fieldConfidence: readFieldConfidence(data),
-    matchedAccountId: matches.length === 1 ? matches[0].uuid : null,
+    matchedAccountId,
   }
 }

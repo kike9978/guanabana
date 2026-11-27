@@ -1,5 +1,6 @@
 import type { CreditCard } from '../db/types'
 import { dateToIso, daysBetween, nextDateForDay } from './dates'
+import { payableBalance } from './msi'
 import type { NextPayment } from './statement'
 
 export interface UpcomingEvent {
@@ -10,14 +11,22 @@ export interface UpcomingEvent {
   kind: 'cc_due' | 'cc_statement'
 }
 
-/** `payments` replaces the due amount of Saldo al corte and Pago mínimo cards on their next due date. */
-export function cardEvents(cards: CreditCard[], from: Date, withinDays: number, payments: Record<string, NextPayment> = {}): UpcomingEvent[] {
+/**
+ * `payments` replaces the due amount on each card's next due date. Without one, a card asks for its payable balance:
+ * MSI charges still to come are owed but not due, so they never show as this payment.
+ */
+export function cardEvents(
+  cards: CreditCard[],
+  from: Date,
+  withinDays: number,
+  payments: Record<string, NextPayment> = {},
+  msiPending: Record<string, number> = {},
+): UpcomingEvent[] {
   const events: UpcomingEvent[] = []
   for (const card of cards) {
     const due = nextDateForDay(card.due_day, from)
     const next = payments[card.uuid]
-    const amount =
-      card.payment_strategy !== 'full' && next && dateToIso(next.due) === dateToIso(due) ? next.amount : card.current_balance
+    const amount = next && dateToIso(next.due) === dateToIso(due) ? next.amount : payableBalance(card, msiPending)
     if (daysBetween(from, due) <= withinDays && amount > 0) {
       events.push({ key: `${card.uuid}-due`, date: due, label: `Pago ${card.name}`, amount, kind: 'cc_due' })
     }

@@ -5,7 +5,8 @@ import { itemOccurrences, overrideIndex } from './cycle'
 import { dateToIso, daysBetween, isoToDate } from './dates'
 import { formatMoney } from './format'
 import { paidInstallmentIds } from './loans'
-import { nextPayments } from './statement'
+import { msiPendingByCard } from './msi'
+import { nextPayments, overdueCardPayments } from './statement'
 import { cardEvents } from './upcoming'
 
 export type TimelineKind = 'cc_due' | 'cc_statement' | 'bill' | 'income' | 'loan' | 'loan_receivable'
@@ -28,9 +29,33 @@ export function timeline(data: MoneyData, from: Date, to: Date): TimelineEvent[]
     data.transactions.filter((tx) => tx.recurring_id && tx.occurrence).map((tx) => `${tx.recurring_id}|${tx.occurrence}`),
   )
 
-  const payments = nextPayments(data.cards, data.transactions, new Date())
-  for (const event of cardEvents(data.cards, from, daysBetween(from, to) - 1, payments)) {
-    if (event.date < to) events.push({ ...event, paid: false })
+  const now = new Date()
+  const payments = nextPayments(data.cards, data.transactions, now)
+  const payAction = (ccId: string, amount: number | null) => ({
+    type: 'cc_payment' as const,
+    prefill: { cc_id: ccId, ...(amount !== null && amount > 0 ? { amount } : {}) },
+  })
+  const activeCards = data.cards.filter((card) => !card.archived)
+  const msiPending = msiPendingByCard(data.transactions, activeCards, now)
+  for (const event of cardEvents(activeCards, from, daysBetween(from, to) - 1, payments, msiPending)) {
+    if (event.date >= to) continue
+    const ccId = event.key.slice(0, event.key.lastIndexOf('-'))
+    events.push({ ...event, paid: false, ...(event.kind === 'cc_due' ? { action: payAction(ccId, event.amount) } : {}) })
+  }
+  // A missed card payment stays listed, in amber, until the statement is paid.
+  for (const missed of overdueCardPayments(activeCards, data.transactions, now)) {
+    if (missed.due < from || missed.due >= to) continue
+    const sameDay = events.findIndex((event) => event.key === `${missed.card.uuid}-due` && dateToIso(event.date) === dateToIso(missed.due))
+    if (sameDay >= 0) events.splice(sameDay, 1)
+    events.push({
+      key: `${missed.card.uuid}-overdue`,
+      date: missed.due,
+      label: `Pago ${missed.card.name}`,
+      amount: missed.amount,
+      kind: 'cc_due',
+      paid: false,
+      action: payAction(missed.card.uuid, missed.amount),
+    })
   }
 
   const adjusted = overrideIndex(data.overrides)

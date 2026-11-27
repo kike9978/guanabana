@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { AmountField, ChoiceField, FieldError, FieldNote, FormActions, TextField } from '../../components/fields'
-import { ACCOUNT_TYPE_LABEL, createAccount, createCard, isLiquid, updateAccount, updateCard } from '../../db/accounts'
+import { ACCOUNT_TYPE_LABEL, createAccount, createCard, findOpeningAccount, isLiquid, updateAccount, updateCard } from '../../db/accounts'
 import type { Account, CreditCard, PaymentStrategy } from '../../db/types'
 import type { MoneyData } from '../../db/useMoneyData'
 import { formatDate } from '../../lib/format'
@@ -16,6 +16,11 @@ export function AccountForm({ account, data, onDone }: { account?: Account; data
   const [balance, setBalance] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [source, setSource] = useState<'opening' | 'new' | null>(null)
+  const opening = !account && data ? findOpeningAccount(data.accounts) : undefined
+  const openingBalance = opening && opening.current_balance > 0 ? opening.current_balance : 0
+  // Saldo sin origen is money already counted: a new bank or cash account takes from it by default.
+  const activeSource = openingBalance > 0 ? (source ?? (isLiquid({ type }) ? 'opening' : 'new')) : 'new'
   const typeOptions = account?.type === 'unassigned' ? [] : ACCOUNT_TYPES
   const typeChanged = Boolean(account && account.type !== 'unassigned' && type !== account.type)
   const availability = account && data && typeChanged
@@ -30,11 +35,14 @@ export function AccountForm({ account, data, onDone }: { account?: Account; data
     event.preventDefault()
     const value = parseMoney(balance || '0')
     if (value === null) return setError('Escribe un saldo como 8500 o 8,500.50.')
+    if (!account && activeSource === 'opening' && value > openingBalance) {
+      return setError(`Tu saldo sin origen tiene ${money(openingBalance)}. Pon ese monto o menos, o elige que es dinero aparte.`)
+    }
     setSaving(true)
     try {
       const finalName = name.trim() || ACCOUNT_TYPE_LABEL[type]
       if (account) await updateAccount(account, { name: finalName, type })
-      else await createAccount({ name: finalName, type, balance: value })
+      else await createAccount({ name: finalName, type, balance: value, fromOpening: activeSource === 'opening' ? opening : undefined })
       onDone()
     } catch {
       setError('No se pudo guardar. Intenta de nuevo.')
@@ -48,6 +56,24 @@ export function AccountForm({ account, data, onDone }: { account?: Account; data
       <TextField label="Nombre" value={name} onChange={setName} placeholder={ACCOUNT_TYPE_LABEL[type]} autoFocus />
       {!account && (
         <AmountField label="Saldo actual (MXN)" value={balance} onChange={(v) => { setBalance(v); setError(null) }} invalid={error !== null} />
+      )}
+      {!account && openingBalance > 0 && (
+        <>
+          <ChoiceField
+            label="¿De dónde sale este saldo?"
+            value={activeSource}
+            onChange={setSource}
+            options={[
+              { value: 'opening', label: `De mi saldo sin origen (${money(openingBalance)})` },
+              { value: 'new', label: 'Es dinero aparte' },
+            ]}
+          />
+          <FieldNote>
+            {activeSource === 'opening'
+              ? 'Se transfiere desde Saldo sin origen, así no se cuenta dos veces.'
+              : 'Se suma a lo que ya tienes. Úsalo solo si este dinero no estaba en tu saldo inicial.'}
+          </FieldNote>
+        </>
       )}
       {account ? (
         <FieldNote>El saldo se cambia con Ajustar saldo, para que quede registrado.</FieldNote>

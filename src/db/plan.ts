@@ -2,7 +2,7 @@ import { homeAccount, reservedBalance, withdrawSplit } from '../lib/buckets'
 import { todayIso } from '../lib/dates'
 import { roundMoney } from '../lib/money'
 import { getAll, newRecord, writeAcross } from './db'
-import { draftTransaction, recordPlanPurchase } from './ledger'
+import { draftTransaction, recordPlanPurchase, type LedgerBatch } from './ledger'
 import type {
   Account,
   BucketMove,
@@ -207,14 +207,15 @@ export async function apartarForWish(
 }
 
 /** Spends part of a bought wish's apartado toward a card payment. Ahorro moves the money into the paying account. */
-export async function releaseCardDraw(
+/** Spends a wish's apartado on a later card payment: rows only, saved with the payment by the caller. */
+export function cardDrawBatch(
   item: PlanItem,
   bucket: SavingsBucket,
   amount: number,
   accounts: Account[],
   moves: BucketMove[],
   bringTo: Account | null,
-): Promise<void> {
+): LedgerBatch {
   const reason = `Pago de tarjeta · ${item.name}`
   const date = todayIso()
   const home = homeAccount(bucket, accounts)
@@ -234,8 +235,7 @@ export async function releaseCardDraw(
       split.fromReserved > 0 ? row(split.fromReserved, 'manual') : null,
       split.fromOpening > 0 ? row(split.fromOpening, 'opening') : null,
     ].filter((move) => move !== null)
-    await writeAcross([{ store: 'bucket_moves', put: written }])
-    return
+    return { records: [], moves: written, planItems: [touch(item)] }
   }
   if (!bringTo) throw new Error('A draw from an Ahorro apartado needs an account')
   const transfer = draftTransaction({
@@ -258,7 +258,7 @@ export async function releaseCardDraw(
     tx_id: transfer.uuid,
     plan_item_id: item.uuid,
   })
-  await recordPlanPurchase([transfer], [move], touch(item))
+  return { records: [transfer], moves: [move], planItems: [touch(item)] }
 }
 
 export function buyPlanItem(purchase: PlanPurchase, accounts: Account[], moves: BucketMove[]): Promise<void> {

@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { AmountField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../../components/fields'
-import { isLiquid, selectable } from '../../db/accounts'
-import { fundFromBucket } from '../../db/buckets'
-import { saveTransaction, saveErrorMessage } from '../../db/ledger'
-import { releaseCardDraw } from '../../db/plan'
-import type { PlanItem } from '../../db/types'
+import { byDefaultOrder, isLiquid, selectable } from '../../db/accounts'
+import { fundFromBucketBatch } from '../../db/buckets'
+import { draftTransaction, recordBatch, saveTransaction, saveErrorMessage, type LedgerBatch } from '../../db/ledger'
+import { cardDrawBatch } from '../../db/plan'
+import type { Account, PlanItem, SavingsBucket } from '../../db/types'
 import { useRecords } from '../../db/useRecords'
 import { bucketBalance, bucketFundingOptions, homeAccount, type BucketFunding } from '../../lib/buckets'
 import { cardDrawsLeft } from '../../lib/plan'
@@ -14,7 +14,7 @@ import { nextPayment } from '../../lib/statement'
 import type { AddFormProps } from './formProps'
 import { todayIso } from '../../lib/dates'
 import { formatMoney } from '../../lib/format'
-import { pickValid } from '../../lib/forms'
+import { FUTURE_DATE, pickValid } from '../../lib/forms'
 import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import { NeedsAccount } from './NeedsAccount'
 
@@ -27,6 +27,9 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
   const [saving, setSaving] = useState(false)
   const [fundingId, setFundingId] = useState<string | null>(null)
   const [drawKey, setDrawKey] = useState<string | null>(null)
+  // Confirmed helpers wait here and are saved in the same write as the payment, so cancelling leaves nothing behind.
+  const [stagedFund, setStagedFund] = useState<BucketFunding | null>(null)
+  const [stagedDraw, setStagedDraw] = useState<{ item: PlanItem; bucket: SavingsBucket; amount: number } | null>(null)
   const wishes = useRecords<PlanItem>('plan_items') ?? []
 
   const cardOptions = selectable(data.cards, [prefill?.cc_id]).map((c) => ({
@@ -35,6 +38,7 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
   }))
   const accountOptions = selectable(data.accounts, [prefill?.account_id])
     .filter(isLiquid)
+    .sort(byDefaultOrder)
     .map((a) => ({ value: a.uuid, label: `${a.name} · ${formatMoney(a.current_balance, a.currency)}` }))
   const activeCard = pickValid(cardId, cardOptions)
   const activeAccount = pickValid(accountId, accountOptions)
@@ -56,7 +60,11 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
         ...(payment.statement > 0 && payment.statement < payable ? [{ label: 'Pagar saldo al corte', amount: payment.statement }] : []),
       ]
     : []
-  const available = account ? roundMoney(account.current_balance + (editing?.account_id === account.uuid ? editing.amount : 0)) : 0
+  const owedOnCard = card ? roundMoney(card.current_balance + (editing?.cc_id === card.uuid ? editing.amount : 0)) : 0
+  const drawBrings = stagedDraw && homeAccount(stagedDraw.bucket, data.accounts) ? stagedDraw.amount : 0
+  const available = account
+    ? roundMoney(account.current_balance + (editing?.account_id === account.uuid ? editing.amount : 0) + (stagedFund?.amount ?? 0) + drawBrings)
+    : 0
   const shortBy = account && value !== null ? roundMoney(value - available) : 0
   const fundingOptions = account ? bucketFundingOptions(data.buckets, data.bucketMoves, data.accounts, account, shortBy) : []
   const funding = fundingOptions.find((option) => option.bucket.uuid === fundingId)
@@ -71,48 +79,57 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
     : []
   const pendingDraw = draws.find((row) => `${row.item.uuid}:${row.bucketId}` === drawKey)
 
-  async function releaseDraw() {
-    if (!pendingDraw || !account) return
-    setSaving(true)
+  function releaseDraw() {
+    if (!pendingDraw) return
+    setStagedDraw({ item: pendingDraw.item, bucket: pendingDraw.bucket, amount: pendingDraw.amount })
+    setAmount(moneyInput(pendingDraw.amount))
+    setDrawKey(null)
     setError(null)
-    try {
-      await releaseCardDraw(pendingDraw.item, pendingDraw.bucket, pendingDraw.amount, data.accounts, data.bucketMoves, account)
-      setAmount(moneyInput(pendingDraw.amount))
-      setDrawKey(null)
-    } catch {
-      setError('No se pudo usar el apartado. Intenta de nuevo.')
-    }
-    setSaving(false)
   }
 
-  async function fund(option: BucketFunding) {
-    if (!account) return
-    setSaving(true)
+  function fund(option: BucketFunding) {
+    setStagedFund(option)
+    setFundingId(null)
     setError(null)
-    try {
-      await fundFromBucket({ ...option, from: option.account, to: account, reason: `Para pagar ${card?.name ?? 'la tarjeta'}` })
-      setFundingId(null)
-    } catch {
-      setError('No se pudo transferir. Intenta de nuevo.')
+  }
+
+  /** The staged helpers' rows, built against the account chosen at save time. */
+  function stagedBatch(to: Account): LedgerBatch {
+    const parts = [
+      stagedDraw ? cardDrawBatch(stagedDraw.item, stagedDraw.bucket, stagedDraw.amount, data.accounts, data.bucketMoves, to) : null,
+      stagedFund
+        ? fundFromBucketBatch({ ...stagedFund, from: stagedFund.account, to, reason: `Para pagar ${card?.name ?? 'la tarjeta'}` })
+        : null,
+    ].filter((part) => part !== null)
+    return {
+      records: parts.flatMap((part) => part.records),
+      moves: parts.flatMap((part) => part.moves),
+      planItems: parts.flatMap((part) => part.planItems ?? []),
     }
-    setSaving(false)
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (date > todayIso()) return setError(FUTURE_DATE)
     if (value === null || value <= 0) return setError('Escribe un monto mayor a cero.')
     if (!activeCard || !activeAccount) return setError('Elige la tarjeta y la cuenta.')
 
     setSaving(true)
     try {
-      await saveTransaction(editing, {
-        type: 'cc_payment',
+      const fields = {
+        type: 'cc_payment' as const,
         amount: value,
         date,
         account_id: activeAccount,
         cc_id: activeCard,
-        payment_method: account?.type === 'cash' ? 'cash' : 'bank',
-      })
+        payment_method: account?.type === 'cash' ? ('cash' as const) : ('bank' as const),
+      }
+      if (!editing && account && (stagedDraw || stagedFund)) {
+        const batch = stagedBatch(account)
+        await recordBatch({ ...batch, records: [...batch.records, draftTransaction(fields)] })
+      } else {
+        await saveTransaction(editing, fields)
+      }
       onDone()
     } catch (cause) {
       setError(saveErrorMessage(cause))
@@ -146,7 +163,7 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
           {`${formatMoney(roundMoney(card.current_balance - payable), 'MXN')} son mensualidades a meses que aún no llegan. Pagarlas antes es opcional.`}
         </FieldNote>
       )}
-      {draws.length > 0 && !pendingDraw && (
+      {!editing && draws.length > 0 && !pendingDraw && !stagedDraw && (
         <div className="verb-row">
           {draws.map((row) => (
             <button key={`${row.item.uuid}:${row.bucketId}`} type="button" className="verb-button" onClick={() => setDrawKey(`${row.item.uuid}:${row.bucketId}`)}>
@@ -159,12 +176,12 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
         <>
           <FieldNote>
             {homeAccount(pendingDraw.bucket, data.accounts)
-              ? `Se transfieren ${formatMoney(pendingDraw.amount, 'MXN')} de ${homeAccount(pendingDraw.bucket, data.accounts)!.name} a ${account.name} y se retiran de ${pendingDraw.bucket.name}. Tu Disponible real sube. El pago de la tarjeta lo guardas después.`
-              : `Se retiran ${formatMoney(pendingDraw.amount, 'MXN')} de ${pendingDraw.bucket.name}. Tu Disponible real sube, porque dejas de apartarlos. El pago de la tarjeta lo guardas después.`}
+              ? `Se transfieren ${formatMoney(pendingDraw.amount, 'MXN')} de ${homeAccount(pendingDraw.bucket, data.accounts)!.name} a ${account.name} y se retiran de ${pendingDraw.bucket.name}. Se guarda junto con el pago.`
+              : `Se retiran ${formatMoney(pendingDraw.amount, 'MXN')} de ${pendingDraw.bucket.name}. Dejan de apartarse. Se guarda junto con el pago.`}
           </FieldNote>
           <div className="verb-row">
-            <button type="button" className="verb-button verb-primary" disabled={saving} onClick={() => void releaseDraw()}>
-              Confirmar
+            <button type="button" className="verb-button verb-primary" onClick={releaseDraw}>
+              Usar este apartado
             </button>
             <button type="button" className="verb-button" onClick={() => setDrawKey(null)}>
               Cancelar
@@ -172,8 +189,19 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
           </div>
         </>
       )}
+      {stagedDraw && (
+        <div className="readout">
+          <span className="dim">{`Al guardar: sale de ${stagedDraw.bucket.name}`}</span>
+          <span>
+            <span className="mono">{formatMoney(stagedDraw.amount, 'MXN')}</span>{' '}
+            <button type="button" className="panel-verb" onClick={() => setStagedDraw(null)}>
+              Quitar
+            </button>
+          </span>
+        </div>
+      )}
       {activeAccount && <SelectField label="Desde" value={activeAccount} onChange={setAccountId} options={accountOptions} />}
-      <TextField label="Fecha" type="date" value={date} onChange={setDate} mono />
+      <TextField label="Fecha" type="date" value={date} onChange={setDate} max={todayIso()} mono />
       {account && shortBy > 0 && (
         <div className="stat-list">
           <div className="readout">
@@ -186,7 +214,7 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
           </div>
         </div>
       )}
-      {account && shortBy > 0 && !funding && (
+      {!editing && account && shortBy > 0 && !funding && !stagedFund && (
         fundingOptions.length === 0 ? (
           <FieldNote>Este pago es mayor que el saldo de {account.name}. Puedes transferir desde otra cuenta antes de pagar.</FieldNote>
         ) : (
@@ -203,17 +231,34 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
         <>
           <FieldNote>
             Se transfieren {formatMoney(funding.amount, 'MXN')} de {funding.account.name} a {account.name} y se retiran del apartado {funding.bucket.name}.
-            Tu Disponible real sube esa cantidad, porque el dinero sale de ahorro.
+            Se guarda junto con el pago.
           </FieldNote>
           <div className="verb-row">
-            <button type="button" className="verb-button verb-primary" disabled={saving} onClick={() => void fund(funding)}>
-              Confirmar transferencia
+            <button type="button" className="verb-button verb-primary" onClick={() => fund(funding)}>
+              Usar esta transferencia
             </button>
             <button type="button" className="verb-button" onClick={() => setFundingId(null)}>
               Cancelar
             </button>
           </div>
         </>
+      )}
+      {card && value !== null && value > owedOnCard && (
+        <FieldNote>
+          <span className="text-amber">{`Pagas ${formatMoney(roundMoney(value - owedOnCard), 'MXN')} más de lo que debes.`}</span>
+          {' La tarjeta queda con saldo a favor, y ese dinero no cuenta en tu Disponible real. Revisa el monto.'}
+        </FieldNote>
+      )}
+      {stagedFund && (
+        <div className="readout">
+          <span className="dim">{`Al guardar: transferencia de ${stagedFund.account.name} (${stagedFund.bucket.name})`}</span>
+          <span>
+            <span className="mono">{formatMoney(stagedFund.amount, 'MXN')}</span>{' '}
+            <button type="button" className="panel-verb" onClick={() => setStagedFund(null)}>
+              Quitar
+            </button>
+          </span>
+        </div>
       )}
       <FieldNote>El pago baja tu banco y tu deuda al mismo tiempo. Tu Disponible real ya lo tenía apartado.</FieldNote>
       {error && <FieldError>{error}</FieldError>}

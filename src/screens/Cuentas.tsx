@@ -53,7 +53,7 @@ export function Cuentas() {
             )
           }
         >
-          {adding === 'account' && <AccountForm onDone={() => setAdding(null)} />}
+          {adding === 'account' && <AccountForm data={data} onDone={() => setAdding(null)} />}
           {accounts.length === 0 ? (
             <FooterHint>Aún no hay cuentas.</FooterHint>
           ) : (

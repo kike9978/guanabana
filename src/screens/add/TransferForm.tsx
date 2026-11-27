@@ -8,7 +8,7 @@ import type { MoneyData } from '../../db/useMoneyData'
 import { bucketsInAccount, unassignedIn, type HeldBucket } from '../../lib/buckets'
 import { todayIso } from '../../lib/dates'
 import { formatMoney } from '../../lib/format'
-import { pickValid } from '../../lib/forms'
+import { FUTURE_DATE, pickValid } from '../../lib/forms'
 import { roundMoney } from '../../lib/money'
 import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import type { AddFormProps } from './formProps'
@@ -70,6 +70,7 @@ export function TransferForm({ data, onDone, onOpenAccounts, prefill, editing }:
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (date > todayIso()) return setError(FUTURE_DATE)
     if (value === null || value <= 0) return setError('Escribe un monto mayor a cero.')
     if (!activeFrom || !activeTo || !from || !to) return setError('Elige las dos cuentas.')
     if (fromBucket && value > fromBucket.balance) return setError(`${fromBucket.bucket.name} tiene ${money(fromBucket.balance)}.`)
@@ -118,7 +119,7 @@ export function TransferForm({ data, onDone, onOpenAccounts, prefill, editing }:
           options={toBucketOptions}
         />
       )}
-      <TextField label="Fecha" type="date" value={date} onChange={setDate} mono />
+      <TextField label="Fecha" type="date" value={date} onChange={setDate} max={todayIso()} mono />
       <TextField label="Nota" value={notes} onChange={setNotes} placeholder="Opcional" />
       {(fromBucket || toBucket) && (
         <div className="stat-list">

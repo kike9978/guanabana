@@ -9,11 +9,15 @@ import { isoToDate, todayIso } from '../../lib/dates'
 import { formatDate, formatMoney } from '../../lib/format'
 import { scheduledBillMatches } from '../../lib/cycle'
 import { isMsi, MSI_TERMS, msiPurchase, msiSchedule, shortenMsi } from '../../lib/msi'
-import { pickValid } from '../../lib/forms'
+import { FUTURE_DATE, pickValid } from '../../lib/forms'
 import { categoryOptions as categoryOptionsFor } from '../../lib/categories'
+import { roundMoney } from '../../lib/money'
 import { moneyInput, parseAmount, parseMoney } from '../../lib/parseAmount'
 import { CategoryPicker } from '../../components/CategoryPicker'
 import { NeedsAccount } from './NeedsAccount'
+import { InstallmentPaymentNote } from './InstallmentPayment'
+import { payInstallment } from '../../db/commitments'
+import { installmentBeingPaid, type ExtraMode } from '../../lib/loans'
 import { ProductLines } from './ProductLines'
 import { planLines, resolvePlace, type PlaceDraft } from '../../db/priceBook'
 import { emptyLine, lineToDraft, NEW_PLACE, type LineDraft } from '../../lib/priceBook'
@@ -60,6 +64,8 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
   const [msiMonths, setMsiMonths] = useState(String(editing?.msi_months ?? MSI_NONE))
   const [shortenChoice, setShortenChoice] = useState('')
   const [link, setLink] = useState<string | null>(null)
+  const [extraMode, setExtraMode] = useState<ExtraMode>('shorten')
+  const installment = editing ? null : installmentBeingPaid(data, prefill?.loan_installment_id)
 
   const keep = [prefill?.account_id, prefill?.cc_id]
   const accounts = selectable(data.accounts, keep)
@@ -113,6 +119,7 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
   }
 
   const activeCard = activeMethod === 'credit_card' ? data.cards.find((c) => c.uuid === activeSource) : undefined
+  const creditLeft = activeCard ? roundMoney(activeCard.limit - activeCard.current_balance + (editing?.cc_id === activeCard.uuid ? editing.amount : 0)) : 0
   const canMsi = Boolean(activeCard) && !prefill?.loan_installment_id && !linkedId && (parsedAmount === null || parsedAmount > 0)
   const months = canMsi ? Number(msiMonths) : MSI_NONE
   const msiCharges = activeCard && months > MSI_NONE && parsedAmount !== null && parsedAmount > 0
@@ -134,6 +141,7 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (date > todayIso()) return setError(FUTURE_DATE)
     const value = parseMoney(amount)
     if (value === null || value === 0) return setError('Escribe un monto distinto de cero.')
     if (!activeMethod || !activeSource) return setError('Elige con qué pagaste.')
@@ -172,6 +180,24 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
     const buildLines = plan ? plan.build : existingLines.length > 0 ? () => ({ lines: [], items: [], places: [] }) : undefined
 
     setSaving(true)
+    if (installment) {
+      try {
+        await payInstallment(installment.loan, installment.row, data, {
+          amount: value,
+          date,
+          payment_method: activeMethod,
+          account_id: activeMethod === 'credit_card' ? null : activeSource,
+          cc_id: activeMethod === 'credit_card' ? activeSource : null,
+          category_id: activeCategory ?? null,
+          notes: notes.trim(),
+        }, extraMode)
+        onDone()
+      } catch (cause) {
+        setError(saveErrorMessage(cause))
+        setSaving(false)
+      }
+      return
+    }
     try {
       await saveTransaction(editing, {
         type: 'expense',
@@ -207,7 +233,7 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
       {activeCategory && (
         <CategoryPicker categories={data.categories} kind="expense" value={activeCategory} onChange={setCategoryId} keep={[prefill?.category_id]} />
       )}
-      <TextField label="Fecha" type="date" value={date} onChange={setDate} mono />
+      <TextField label="Fecha" type="date" value={date} onChange={setDate} max={todayIso()} mono />
       {billMatches.length > 0 && (
         <>
           <SelectField label="¿Es un pago fijo?" value={activeLink} onChange={chooseLink} options={linkOptions} />
@@ -249,6 +275,12 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
         </button>
       )}
       {canMsi && <ChoiceField label="Meses sin intereses" value={msiMonths} onChange={setMsiMonths} options={MSI_OPTIONS} />}
+      {activeCard && activeCard.limit > 0 && parsedAmount !== null && parsedAmount > creditLeft && (
+        <FieldNote>
+          <span className="text-amber">{`Rebasa el límite de ${activeCard.name} por ${formatMoney(roundMoney(parsedAmount - creditLeft), 'MXN')}.`}</span>
+          {` Te quedan ${formatMoney(Math.max(0, creditLeft), 'MXN')} de crédito. Revisa el monto o la tarjeta.`}
+        </FieldNote>
+      )}
       {msiCharges.length > 0 && activeCard ? (
         <FieldNote>
           {`${msiCharges.length} mensualidades de ${formatMoney(msiCharges[0].amount, 'MXN')}, del corte del ${formatDate(msiCharges[0].date)} al del ${formatDate(msiCharges[msiCharges.length - 1].date)}. `}
@@ -257,7 +289,9 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
       ) : activeMethod === 'credit_card' ? (
         <FieldNote>Con tarjeta tu banco no cambia. Sube la deuda y baja tu Disponible real.</FieldNote>
       ) : null}
-      {editing ? (
+      {installment ? (
+        <InstallmentPaymentNote target={installment} amount={parsedAmount} mode={extraMode} onMode={setExtraMode} />
+      ) : editing ? (
         <FieldNote>Al guardar se revierte el saldo anterior y se aplica el nuevo.</FieldNote>
       ) : prefill?.recurring_id || prefill?.loan_installment_id ? (
         <FieldNote>Este pago ya estaba apartado. Al guardarlo, tu Disponible real no cambia.</FieldNote>

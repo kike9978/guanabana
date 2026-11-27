@@ -29,6 +29,8 @@ const PATHS = {
       <path d="M5 12v8h14v-8" />
     </>
   ),
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  back: <path d="M15 5l-7 7 7 7" />,
   lock: (
     <>
       <rect x="5" y="11" width="14" height="9" />

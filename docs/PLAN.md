@@ -56,9 +56,9 @@ Reuse these. Do not invent a new layout for a new feature.
 
 Phone is the primary surface. Wide screens keep the dossier as a right column; narrow screens turn it into a sheet.
 
-1. **Status strip** — `GUANABANA` · section path · thin meter (days until next income) · clock.
+1. **Status strip** — back (‹, on any form or setup screen) · `GUANABANA` · section path (ancestors are tappable) · thin meter (days until next income) · clock · ≡ menu (Cuentas y tarjetas, Pagos fijos, Préstamos, Ajustes y respaldo).
 2. **Stage** — the active pattern (roster, grade cards, or dossier).
-3. **Command bar** — five tabs as glyphs plus a short label: Inicio, Tiempo, Movimientos, Ahorro, Proyección. Active tab is brighter cyan with a 1px underline. Movimientos switches view (Lista, Estadísticas, Precios). That is a display change, not a sixth tab.
+3. **Command bar** — five tabs as glyphs plus a short label: Inicio, Tiempo, Movimientos, Ahorro, Planear (id `proyeccion`). Active tab is brighter cyan with a 1px underline; on a form or setup screen the tab it was opened from stays lit, quieter. Key glyphs (A, B, X…) only show where there is a hover-capable pointer. Movimientos switches view (Lista, Estadísticas, Precios). That is a display change, not a sixth tab.
 4. **Add** — a command-bar verb (`+`), not a shadowed floating button. Choices: Gasto, Ingreso, Transferencia, Pago TDC, Regla de ahorro.
 5. **Sparkle** — AI Bridge, only on data-entry surfaces.
 6. **Share** — on a scenario, a transaction, a bucket, a month, and Settings.
@@ -232,7 +232,7 @@ AI jobs, share events, and bucket moves are append-only.
 - PWA with IndexedDB first. Capacitor + SQLite only if a native binary is required. Service worker for offline.
 - Encryption at rest via Web Crypto. Biometric or passcode lock.
 - No analytics, no accounts, no server.
-- Backup reminder every 30 days: export your data.
+- Backup reminder every 30 days: export your data. It shows on Inicio (Respaldo panel) when the last backup is older than 30 days or missing; “Ahora no” hides it for 7 days.
 - AI never calls a model. The app builds a prompt; the user pastes JSON back; the app validates.
 - Share payloads ride in the URL fragment (`#`), a QR of that same payload, or a `.guanabana` file. Never a query string.
 
@@ -266,7 +266,7 @@ AI jobs, share events, and bucket moves are append-only.
 - [x] **Saldo inicial** panel on Inicio: amount in MXN and the balance date (today by default, never in the future).
 - [x] Saved as one `unassigned` account named “Saldo sin origen”. It counts as liquid in Disponible real.
 - [x] **Ajustar** edits it explicitly, showing the previous amount. There is only ever one opening balance.
-- [x] Assign it to bank or cash with a transfer. Disponible real stays the same, and the unassigned balance shrinks.
+- [x] Assign it to bank or cash with a transfer. Disponible real stays the same, and the unassigned balance shrinks. A new account created while Saldo sin origen is above 0 asks “¿De dónde sale este saldo?” and, for bank or cash, defaults to moving it from Saldo sin origen, so it is never counted twice.
 - [x] When the unassigned balance reaches zero, hide the chip and the breakdown row.
 - [x] Opening values for cards and loans: current debt and next due date, without importing past transactions. Cards take the current debt on creation. Loans take “Cuotas ya pagadas”; those rows are `settled` and never touch a balance.
 - [x] A reconcile after the opening balance shows the gap versus the new real number, never overwrites silently. **Ajustar saldo** on any account or card shows calculated, real, the gap, and the change in Disponible real. Confirm writes one `adjustment` movement that can be deleted to undo.
@@ -281,7 +281,8 @@ AI jobs, share events, and bucket moves are append-only.
 - [x] Every strategy reserves the whole card balance (minus unbilled MSI). Saldo al corte and Pago mínimo only change the next payment.
 - [x] Next payment per card: Saldo al corte shows what the last statement billed minus credits since; Pago mínimo shows the minimum entered for that cut. The Disponible real breakdown, the card roster and dossier, and Próximos 14 días show “vence el …” and “pasa al siguiente corte”. Amounts, not percentages.
 - [x] Optional “Saldo al último corte” and “Pago mínimo de este corte” on the card form, tied to the last cut. Editing shows the previous value. Empty or older figures fall back to the computed statement.
-- [x] The card-payment form suggests the statement amount and the minimum when they apply, and still allows the total.
+- [x] The card-payment form suggests the statement amount and the minimum when they apply, and still allows the total. It warns (never blocks) when the payment is more than the debt, and a card expense warns when it goes over the limit. “Traer de …” and “Pagar con …” are saved in the same write as the payment, so cancelling leaves nothing behind.
+- [x] A card's due row shows its payable balance (never MSI charges still to come) and opens Pago TDC prefilled. A due date that passed with its statement unpaid stays listed in amber (“Venció”) for 31 days, only for cards with movements before that cut.
 - [x] Account chips on Inicio use the section-rail pattern and show a count or balance.
 - [x] Edit and archive accounts and cards. Editing changes details only (name, bank ↔ cash, card limit, days, strategy); balances change only through Ajustar saldo. Archiving needs a zero balance; archived records leave the pickers and keep their history.
 
@@ -292,7 +293,7 @@ AI jobs, share events, and bucket moves are append-only.
 - [x] Interest types: none (family loan), fixed installment (the bank quotes one amount), fixed annual rate (the app splits principal and interest).
 - [x] Frequency `per_income` ties an installment to the 1st or 2nd income event, not a calendar day. “Por ingreso” appears once there are income days; it follows the 1st, the 2nd, or every income (`income_slot`). Rows fall on those paydays from the “Desde” date, clamped to short months, and an annual rate splits by the number of matching paydays per year (12 or 24 for monthly paydays; 26 or 52 for weekly ones). An installment on a payday is paid from that income, so it reserves from that day. The saved rows keep their dates if the income days change later.
 - [x] Installments due before the next income reduce Disponible real. The rest of the principal does not.
-- [x] Mark an installment paid: **Pagar cuota** opens the prefilled expense form. The saved expense carries `loan_installment_id`, which lowers the remaining balance and moves on to the next installment.
+- [x] Mark an installment paid: **Pagar cuota** opens the prefilled expense form. The saved expense carries `loan_installment_id`, which lowers the remaining balance and moves on to the next installment. Less than the installment is a **pago parcial**: an abono that replaces the installment with one for what is still due (same date, still reserved); deleting it brings the full installment back. More than the installment pays it and records the rest as an abono extra (Terminar antes / Bajar la cuota), in one write.
 - [x] Extra payment: lowers the remaining principal and recomputes the payoff date or the installment count after confirm. **Abono extra** previews now vs. after (“Terminar antes” or “Bajar la cuota”). One write records the linked movement (`loan_extra_id`), marks the unpaid rows `superseded`, and adds the new rows. Deleting the movement restores the previous schedule, unless a new row was already paid.
 - [x] Lent money: a receivable roster. Expected repayments show on Tiempo, never in Disponible real until marked received (**Registrar cobro** opens the income form).
 - [x] Lending moves the money out. Saving a “Me deben” loan with a “Se recibe en” account also writes one expense for the principal from that account (category `loan_disbursement`, “Préstamo otorgado”, linked by `loan_id`), in the same write as the loan. The form previews the change in Disponible real before confirm. With “Elegir al pagar”, the form asks for the account the money left from, or offers “Ya lo registré” for a loan that started before Guanabana. Deleting the loan asks whether to keep or delete that movement. Stats leave `loan_disbursement` out of spending. (**El dinero salió de** follows “Se recibe en” until changed, with a **Prestado el** date that is never in the future. A movement with `loan_id` is left out of Estadísticas, Presupuesto, and the habitual daily spend; the category stays out of the pickers.)
@@ -375,7 +376,8 @@ Expected income can differ on one date too: the aguinaldo quincena, a short free
 ### Transactions
 
 - [x] Types: income, expense, transfer, CC payment.
-- [x] Expense form: amount, category, method (bank / cash / card), date, note. Default date is today.
+- [x] Expense form: amount, category, method (bank / cash / card), date, note. Default date is today. Movements can't be dated in the future (they move balances the day they are saved); what comes later is a Pago fijo.
+- [x] Income form: a scheduled payday is preselected only when the amount is within 20% of what it expects; it then fills in that payday's account and category. Otherwise the category is Otros ingresos and nothing is linked, so a refund near payday is never taken for salary. Account pickers list bank, then cash, then the rest.
 - [x] Card expense does not change bank balance, increases card debt, and lowers Real Available immediately.
 - [x] CC payment reduces card debt and bank balance together.
 - [x] Refunds: a negative expense on a card reduces card debt and is not income.
@@ -389,7 +391,7 @@ Expected income can differ on one date too: the aguinaldo quincena, a short free
 
 - [x] Hero: **Disponible real**, colored cyan / amber / heat from the sign and a tightness threshold.
 - [x] Tap opens the dossier breakdown: Bank, Cash, − CC debt, − bills before next income, − loan installments before next income, − buckets in liquid, − buffer, = safe to spend.
-- [x] Next 14 days: income, bills, loan installments, card due dates, plus overdue commitments. Select a row to register it.
+- [x] Next 14 days: income, bills, loan installments, card due dates, plus overdue commitments and missed card payments. Select a row to register it (a card row opens Pago TDC).
 - [x] Quick verbs: add expense, add income, open accounts, fixed payments, loans. Savings rule and share stay stubs until their phases.
 
 ### Calendar

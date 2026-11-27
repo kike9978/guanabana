@@ -3,10 +3,13 @@ import { Icon } from './Icon'
 
 export function CommandBar({
   active,
+  onTab,
   onSelect,
   onAdd,
 }: {
   active: TabId | null
+  /** False on a form or setup screen opened from the tab: the tab stays lit, but it is not the current page. */
+  onTab: boolean
   onSelect: (tab: TabId) => void
   onAdd: () => void
 }) {
@@ -17,7 +20,7 @@ export function CommandBar({
           key={tab.id}
           type="button"
           className="command"
-          aria-current={active === tab.id ? 'page' : undefined}
+          aria-current={active === tab.id ? (onTab ? 'page' : 'true') : undefined}
           onClick={() => onSelect(tab.id)}
         >
           <Icon name={tab.id} />

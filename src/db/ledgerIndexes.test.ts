@@ -4,6 +4,8 @@ import { closeDb, DB_VERSION, getAll, newRecord, openDb, putMany } from './db'
 import { deleteTransaction, draftTransaction, recordLoan, recordTransaction, recordWithBucketMoves, saveTransaction } from './ledger'
 import { ruleMoves } from '../lib/incomeRules'
 import { applyIncomeRule } from './buckets'
+import { payInstallment } from './commitments'
+import { summarizeLoan } from '../lib/loans'
 import type { Account, BucketMove, SavingsBucket, Item, Loan, LoanInstallment, Transaction, TransactionLine } from './types'
 
 function deleteDatabase(name: string): Promise<void> {
@@ -172,6 +174,36 @@ describe('indexed ledger lookups', () => {
     expect(await balances()).toEqual({ Banco: 1000, Inversión: 0 })
     expect(await getAll<Transaction>('transactions')).toEqual([])
     expect((await getAll<BucketMove>('bucket_moves')).reduce((sum, row) => sum + row.amount, 0)).toBe(0)
+  })
+
+  test('a partial installment payment leaves the rest open, and deleting it brings the installment back', async () => {
+    const account = await bank()
+    const loan = newRecord<Loan>({
+      name: 'Tío', direction: 'borrowed', lender_label: 'Tío', principal: 4000, currency: 'MXN', interest: 'none', rate_annual: null,
+      installment_amount: 2000, frequency: 'monthly', first_due_date: '2026-02-01', installment_count: 2, pay_from_account_id: account.uuid, status: 'active',
+    })
+    const rows = ['2026-02-01', '2026-03-01'].map((due_date) =>
+      newRecord<LoanInstallment>({ loan_id: loan.uuid, due_date, amount: 2000, principal_part: 2000, interest_part: 0, status: 'scheduled' }))
+    await recordLoan(loan, rows)
+    const fields = { date: '2026-02-01', account_id: account.uuid, cc_id: null, payment_method: 'bank' as const, category_id: null, notes: '' }
+    const state = async () => ({ installments: await getAll<LoanInstallment>('loan_installments'), transactions: await getAll<Transaction>('transactions') })
+
+    await payInstallment(loan, rows[0], await state(), { ...fields, amount: 500 })
+    let now = await state()
+    expect(summarizeLoan(loan, now.installments, now.transactions).remaining).toBe(3500)
+    const open = now.installments.filter((row) => row.status === 'scheduled').map((row) => [row.due_date, row.amount])
+    expect(open).toEqual(expect.arrayContaining([['2026-02-01', 1500], ['2026-03-01', 2000]]))
+
+    await deleteTransaction(now.transactions[0])
+    now = await state()
+    expect(now.installments.filter((row) => row.status === 'scheduled').map((row) => row.amount)).toEqual([2000, 2000])
+    expect(summarizeLoan(loan, now.installments, now.transactions).remaining).toBe(4000)
+
+    await payInstallment(loan, rows[0], now, { ...fields, amount: 3000 }, 'shorten')
+    now = await state()
+    const summary = summarizeLoan(loan, now.installments, now.transactions)
+    expect([summary.remaining, summary.installmentsLeft]).toEqual([1000, 1])
+    expect(now.installments.find((row) => row.status === 'scheduled' && row.due_date === '2026-03-01')?.amount).toBe(1000)
   })
 
   test('paying the last installment marks the loan paid, and undoing it reopens it', async () => {
