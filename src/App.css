@@ -2,6 +2,8 @@
 
 .shell {
   display: grid;
+  /* A fixed column: long breadcrumbs or labels shrink inside it instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
   height: 100dvh;
 }
@@ -35,18 +37,30 @@
 .status-id {
   display: flex;
   flex-direction: column;
+  /* The breadcrumb gives way first, so a long path never widens the page on a phone. */
+  flex: 1 1 0;
   min-width: 0;
 }
 
 .status-version {
   color: var(--ink-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .status-path {
+  display: block;
+  min-width: 0;
   color: var(--cyan-bright);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.status-end,
+.status-back {
+  flex-shrink: 0;
 }
 
 .status-sep {
