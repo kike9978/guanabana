@@ -170,8 +170,22 @@ export async function writeAcross(writes: StoreWrite[]): Promise<void> {
 const CHANGE_EVENT = 'guanabana:db-change'
 const changes = new EventTarget()
 
-export function notifyChange(store: StoreName): void {
+/** Other tabs and the installed app share the database; this tells them to reload a store this tab wrote. */
+const otherTabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('guanabana:db-change')
+
+function dispatchLocal(store: StoreName): void {
   changes.dispatchEvent(new CustomEvent<StoreName>(CHANGE_EVENT, { detail: store }))
+}
+
+if (otherTabs) {
+  otherTabs.onmessage = (event: MessageEvent<unknown>) => {
+    if (typeof event.data === 'string' && (STORES as readonly string[]).includes(event.data)) dispatchLocal(event.data as StoreName)
+  }
+}
+
+export function notifyChange(store: StoreName): void {
+  dispatchLocal(store)
+  otherTabs?.postMessage(store)
 }
 
 export function onStoreChange(store: StoreName, listener: () => void): () => void {
