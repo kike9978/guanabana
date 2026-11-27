@@ -2,7 +2,9 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { closeDb, DB_VERSION, getAll, newRecord, openDb, putMany } from './db'
 import { deleteTransaction, draftTransaction, recordLoan, recordTransaction, recordWithBucketMoves, saveTransaction } from './ledger'
-import type { Account, BucketMove, Item, Loan, LoanInstallment, Transaction, TransactionLine } from './types'
+import { ruleMoves } from '../lib/incomeRules'
+import { applyIncomeRule } from './buckets'
+import type { Account, BucketMove, SavingsBucket, Item, Loan, LoanInstallment, Transaction, TransactionLine } from './types'
 
 function deleteDatabase(name: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -49,7 +51,7 @@ describe('schema upgrade', () => {
     const tx = db.transaction(['transactions', 'transaction_lines', 'bucket_moves', 'loan_installments'])
     expect([...tx.objectStore('transactions').indexNames]).toContain('loan_extra_id')
     expect([...tx.objectStore('transaction_lines').indexNames]).toEqual(expect.arrayContaining(['transaction_id', 'item_id']))
-    expect([...tx.objectStore('bucket_moves').indexNames]).toContain('tx_id')
+    expect([...tx.objectStore('bucket_moves').indexNames]).toEqual(expect.arrayContaining(['tx_id', 'income_tx_id']))
     expect([...tx.objectStore('loan_installments').indexNames]).toEqual(expect.arrayContaining(['loan_id', 'created_by', 'replaced_by']))
     expect((await getAll<Transaction>('transactions')).map((row) => row.uuid)).toEqual(['old'])
   })
@@ -82,6 +84,94 @@ describe('indexed ledger lookups', () => {
     await deleteTransaction(mine)
     const reversals = (await getAll<BucketMove>('bucket_moves')).filter((row) => row.reverses_id)
     expect(reversals.map((row) => row.amount)).toEqual([50])
+  })
+
+  test('deleting an income reverses the savings-rule moves it caused', async () => {
+    const account = await bank()
+    const income = draftTransaction({ type: 'income', amount: 20000, date: '2026-01-15', account_id: account.uuid })
+    await recordTransaction(income)
+    const rule = (bucket: string, amount: number) =>
+      newRecord<BucketMove>({ bucket_id: bucket, amount, date: '2026-01-15', reason: '', source: 'second_income', income_tx_id: income.uuid })
+    await putMany('bucket_moves', [rule('retiro', 4000), rule('viajes', 5000)])
+
+    await deleteTransaction(income)
+    const rows = await getAll<BucketMove>('bucket_moves')
+    const net = (bucket: string) => rows.filter((row) => row.bucket_id === bucket).reduce((sum, row) => sum + row.amount, 0)
+    expect([net('retiro'), net('viajes')]).toEqual([0, 0])
+  })
+
+  test('editing an income can take back its rule moves once, and a later delete does not reverse them again', async () => {
+    const account = await bank()
+    const income = draftTransaction({ type: 'income', amount: 20000, date: '2026-01-15', account_id: account.uuid })
+    await recordTransaction(income)
+    await putMany('bucket_moves', [
+      newRecord<BucketMove>({ bucket_id: 'retiro', amount: 4000, date: '2026-01-15', reason: '', source: 'second_income', income_tx_id: income.uuid }),
+    ])
+
+    await saveTransaction(income, { type: 'income', amount: 2000, date: '2026-01-15', account_id: account.uuid }, undefined, { reverseRuleMoves: true })
+    let rows = await getAll<BucketMove>('bucket_moves')
+    expect(rows.reduce((sum, row) => sum + row.amount, 0)).toBe(0)
+    expect(ruleMoves(income.uuid, rows)).toEqual([])
+
+    const edited = (await getAll<Transaction>('transactions')).find((row) => row.uuid === income.uuid)!
+    await deleteTransaction(edited)
+    rows = await getAll<BucketMove>('bucket_moves')
+    expect(rows.reduce((sum, row) => sum + row.amount, 0)).toBe(0)
+    expect(rows).toHaveLength(2)
+  })
+
+  test('a rule into an apartado held in a savings account transfers the money, and undoing it reverses once', async () => {
+    const account = await bank()
+    const savings = newRecord<Account>({ name: 'Inversión', type: 'savings', currency: 'MXN', current_balance: 0, opening_balance: 0, balance_date: '2026-01-01' })
+    await putMany('accounts', [savings])
+    const retiro = newRecord<SavingsBucket>({ name: 'Retiro', rule_type: 'retirement', target: null, account_id: savings.uuid })
+    const income = draftTransaction({ type: 'income', amount: 20000, date: '2026-01-15', account_id: account.uuid })
+    await recordTransaction(income)
+
+    await applyIncomeRule({
+      source: 'second_income',
+      incomeTxId: income.uuid,
+      incomeAccount: account,
+      accounts: [account, savings],
+      reconcile: null,
+      moves: [{ bucket: retiro, amount: 4000, reason: 'Retiro' }],
+    })
+    const balances = async () => Object.fromEntries((await getAll<Account>('accounts')).map((row) => [row.name, row.current_balance]))
+    expect(await balances()).toEqual({ Banco: 17000, Inversión: 4000 })
+    const transfer = (await getAll<Transaction>('transactions')).find((row) => row.type === 'transfer')!
+    const [move] = await getAll<BucketMove>('bucket_moves')
+    expect([move.tx_id, move.income_tx_id]).toEqual([transfer.uuid, income.uuid])
+
+    await deleteTransaction(transfer)
+    await deleteTransaction((await getAll<Transaction>('transactions')).find((row) => row.uuid === income.uuid)!)
+    const moves = await getAll<BucketMove>('bucket_moves')
+    expect(moves.reduce((sum, row) => sum + row.amount, 0)).toBe(0)
+    expect(moves).toHaveLength(2)
+  })
+
+  test('deleting or correcting an income takes back the transfers its rule wrote', async () => {
+    const account = await bank()
+    const savings = newRecord<Account>({ name: 'Inversión', type: 'savings', currency: 'MXN', current_balance: 0, opening_balance: 0, balance_date: '2026-01-01' })
+    await putMany('accounts', [savings])
+    const retiro = newRecord<SavingsBucket>({ name: 'Retiro', rule_type: 'retirement', target: null, account_id: savings.uuid })
+    const balances = async () => Object.fromEntries((await getAll<Account>('accounts')).map((row) => [row.name, row.current_balance]))
+    const apply = (incomeTxId: string) =>
+      applyIncomeRule({ source: 'second_income', incomeTxId, incomeAccount: account, accounts: [account, savings], reconcile: null, moves: [{ bucket: retiro, amount: 4000, reason: 'Retiro' }] })
+
+    const income = draftTransaction({ type: 'income', amount: 20000, date: '2026-01-15', account_id: account.uuid })
+    await recordTransaction(income)
+    await apply(income.uuid)
+    await saveTransaction(income, { type: 'income', amount: 10000, date: '2026-01-15', account_id: account.uuid }, undefined, { reverseRuleMoves: true })
+    expect(await balances()).toEqual({ Banco: 11000, Inversión: 0 })
+    expect((await getAll<Transaction>('transactions')).map((row) => row.type)).toEqual(['income'])
+
+    const edited = (await getAll<Transaction>('transactions'))[0]
+    await apply(edited.uuid)
+    expect(await balances()).toEqual({ Banco: 7000, Inversión: 4000 })
+    await deleteTransaction((await getAll<Transaction>('transactions')).find((row) => row.type === 'income')!)
+    expect(await balances()).toEqual({ Banco: 1000, Inversión: 0 })
+    expect(await getAll<Transaction>('transactions')).toEqual([])
+    expect((await getAll<BucketMove>('bucket_moves')).reduce((sum, row) => sum + row.amount, 0)).toBe(0)
   })
 
   test('paying the last installment marks the loan paid, and undoing it reopens it', async () => {

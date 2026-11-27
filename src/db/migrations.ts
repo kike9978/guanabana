@@ -1,4 +1,5 @@
 import { inferredOpening, ledgerTotals, type BalanceDrift } from '../lib/balanceCheck'
+import { todayIso } from '../lib/dates'
 import { roundMoney } from '../lib/money'
 import { complete, notifyChange, openDb, settle, type StoreName } from './db'
 import type { Account, CreditCard, Settings, Transaction } from './types'
@@ -59,10 +60,27 @@ export async function normalizeSettings(): Promise<void> {
   notifyChange('settings')
 }
 
+/**
+ * Overdue bills carry over past payday from the day this runs, never retroactively, so a month of occurrences the
+ * user never registered doesn't suddenly reserve.
+ */
+export async function startOverdueTracking(): Promise<void> {
+  const db = await openDb()
+  const tx = db.transaction('settings', 'readwrite')
+  const done = complete(tx)
+  const store = tx.objectStore('settings')
+  const row = (await settle(store.get(SETTINGS_ID))) as Settings | undefined
+  const marked = row !== undefined && row.overdue_bills_from === undefined
+  if (marked) store.put({ ...row, overdue_bills_from: todayIso(), updated_at: new Date().toISOString() })
+  await done
+  if (marked) notifyChange('settings')
+}
+
 /** Every one-off fix-up that keeps stored data in the current shape. Safe to run more than once. */
 export async function runDataMigrations(): Promise<void> {
   await normalizeSettings()
   await backfillOpeningBalances()
+  await startOverdueTracking()
 }
 
 /**

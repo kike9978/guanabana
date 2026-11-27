@@ -1,4 +1,5 @@
 import { balanceEffects } from '../lib/ledger'
+import { openRuleMoves } from '../lib/incomeRules'
 import { loanStatusAfterPayment, summarizeLoan } from '../lib/loans'
 import { todayIso } from '../lib/dates'
 import { roundMoney } from '../lib/money'
@@ -31,6 +32,10 @@ export interface LineWrite {
 }
 
 interface LedgerChange {
+  /** An edit that also takes back the savings-rule moves the income caused, so the rule can be applied again. */
+  reverseRuleMoves?: boolean
+  /** Filled in by the ledger: rule transfers removed along with their income. */
+  cascade?: Transaction[]
   remove?: Transaction
   put?: Transaction
   putMany?: Transaction[]
@@ -67,19 +72,38 @@ async function writeLines(tx: IDBTransaction, change: LedgerChange): Promise<voi
   }
 }
 
-async function reverseLinkedMoves(tx: IDBTransaction, record: Transaction): Promise<void> {
+/**
+ * A movement owns the apartado moves it caused: the ones it funded (`tx_id`) and, for an income, the savings-rule
+ * moves it triggered (`income_tx_id`). Removing it appends one reversing move for each; history is never deleted.
+ */
+async function reverseLinkedMoves(tx: IDBTransaction, record: Transaction, only?: 'rules'): Promise<void> {
   const store = tx.objectStore('bucket_moves')
-  const moves = await byIndex<BucketMove>(tx, 'bucket_moves', 'tx_id', record.uuid)
+  const funded = only === 'rules' ? [] : await byIndex<BucketMove>(tx, 'bucket_moves', 'tx_id', record.uuid)
+  const rules = openRuleMoves(await byIndex<BucketMove>(tx, 'bucket_moves', 'income_tx_id', record.uuid))
+  // A rule move can also be funded by a transfer. Whichever of the two is removed first reverses it; the other skips it.
+  const incomes = [...new Set(funded.map((move) => move.income_tx_id).filter((id): id is string => Boolean(id)))]
+  const siblings = (await Promise.all(incomes.map((id) => byIndex<BucketMove>(tx, 'bucket_moves', 'income_tx_id', id)))).flat()
+  const reversed = new Set(siblings.map((move) => move.reverses_id).filter(Boolean))
+  const open = funded.filter((move) => !reversed.has(move.uuid))
+  const moves = [...new Map([...open, ...rules].map((move) => [move.uuid, move])).values()]
   const date = todayIso()
   for (const move of moves) {
     store.put(
       newRecord<BucketMove>({
         bucket_id: move.bucket_id,
         amount: -move.amount,
-        reason: record.type === 'transfer' ? 'Se eliminó la transferencia' : 'Se eliminó el movimiento',
+        reason:
+          only === 'rules'
+            ? 'Se corrigió el ingreso'
+            : record.type === 'transfer'
+              ? 'Se eliminó la transferencia'
+              : record.type === 'income'
+                ? 'Se eliminó el ingreso'
+                : 'Se eliminó el movimiento',
         source: move.source,
         date,
-        income_tx_id: null,
+        // A rule reversal stays linked to its income, so a later edit or delete never reverses the same move twice.
+        income_tx_id: move.income_tx_id ?? null,
         reverses_id: move.uuid,
       }),
     )
@@ -141,9 +165,21 @@ function netEffects(change: LedgerChange): Map<string, { store: 'accounts' | 'cr
     }
   }
   if (change.remove) add(change.remove, -1)
+  for (const record of change.cascade ?? []) add(record, -1)
   if (change.put) add(change.put, 1)
   for (const record of change.putMany ?? []) add(record, 1)
   return net
+}
+
+/**
+ * The transfers a savings rule wrote for this income (to apartados in a savings account). Taking the rule back
+ * takes them back too, so the pesos return to the account the income landed in.
+ */
+async function ruleTransfers(tx: IDBTransaction, income: Transaction): Promise<Transaction[]> {
+  const moves = openRuleMoves(await byIndex<BucketMove>(tx, 'bucket_moves', 'income_tx_id', income.uuid))
+  const ids = [...new Set(moves.map((move) => move.tx_id).filter((id): id is string => Boolean(id)))]
+  const rows = await Promise.all(ids.map((id) => settle(tx.objectStore('transactions').get(id)) as Promise<Transaction | undefined>))
+  return rows.filter((row): row is Transaction => row?.type === 'transfer')
 }
 
 /** Field-by-field equality; `updated_at` alone can repeat within one millisecond. */
@@ -178,12 +214,14 @@ async function applyLedger(requested: LedgerChange): Promise<void> {
   const now = new Date().toISOString()
 
   try {
-    const change = await resolveRemoved(tx, requested)
-    if (!change) {
+    const resolved = await resolveRemoved(tx, requested)
+    if (!resolved) {
       tx.abort()
       await done.catch(() => undefined)
       return
     }
+    const undoingRule = resolved.remove?.type === 'income' && (!resolved.put || resolved.reverseRuleMoves)
+    const change = undoingRule ? { ...resolved, cascade: await ruleTransfers(tx, resolved.remove!) } : resolved
     const effects = netEffects(change)
     for (const effect of effects.values()) {
       const delta = roundMoney(effect.delta)
@@ -197,7 +235,9 @@ async function applyLedger(requested: LedgerChange): Promise<void> {
     const transactions = tx.objectStore('transactions')
     if (change.remove && !change.put && change.remove.loan_extra_id) await restoreSchedule(tx, change.remove, now)
     if (change.remove && !change.put) await reverseLinkedMoves(tx, change.remove)
+    else if (change.remove && change.reverseRuleMoves) await reverseLinkedMoves(tx, change.remove, 'rules')
     if (change.remove && change.remove.uuid !== change.put?.uuid) transactions.delete(change.remove.uuid)
+    for (const record of change.cascade ?? []) transactions.delete(record.uuid)
     if (change.put) transactions.put(change.put)
     for (const record of change.putMany ?? []) transactions.put(record)
     if (change.loan) tx.objectStore('loans').put(change.loan)
@@ -250,8 +290,18 @@ export function recordTransactions(records: Transaction[]): Promise<void> {
   return applyLedger({ putMany: records })
 }
 
-export function updateTransaction(previous: Transaction, next: Transaction, lines?: LineWrite): Promise<void> {
-  return applyLedger({ remove: previous, put: { ...next, uuid: previous.uuid, updated_at: new Date().toISOString() }, lines })
+export interface SaveOptions {
+  /** Editing an income: also reverse the savings-rule moves it caused. */
+  reverseRuleMoves?: boolean
+}
+
+export function updateTransaction(previous: Transaction, next: Transaction, lines?: LineWrite, options: SaveOptions = {}): Promise<void> {
+  return applyLedger({
+    remove: previous,
+    put: { ...next, uuid: previous.uuid, updated_at: new Date().toISOString() },
+    lines,
+    reverseRuleMoves: options.reverseRuleMoves,
+  })
 }
 
 /** With `buildLines`, the transaction's lines are replaced in the same write. Without it, lines stay as they are. */
@@ -259,9 +309,10 @@ export async function saveTransaction(
   editing: Transaction | undefined,
   fields: DraftFields,
   buildLines?: (transactionId: string) => LineWrite,
+  options: SaveOptions = {},
 ): Promise<string> {
   if (editing) {
-    await updateTransaction(editing, { ...editing, ...fields }, buildLines?.(editing.uuid))
+    await updateTransaction(editing, { ...editing, ...fields }, buildLines?.(editing.uuid), options)
     return editing.uuid
   }
   const record = draftTransaction(fields)
@@ -289,6 +340,11 @@ export function removeLoan(loan: Loan, installmentIds: string[], disbursement?: 
 
 export function recordWithBucketMoves(record: Transaction, bucketMoves: BucketMove[]): Promise<void> {
   return applyLedger({ put: record, bucketMoves })
+}
+
+/** Several movements and the apartado moves they carry, in one write. */
+export function recordManyWithBucketMoves(records: Transaction[], bucketMoves: BucketMove[]): Promise<void> {
+  return applyLedger({ putMany: records, bucketMoves })
 }
 
 /** A wish bought: its expense, any transfers out of Ahorro apartados, the draws, and the wish's link, in one write. */

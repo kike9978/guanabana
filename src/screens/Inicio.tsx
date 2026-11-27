@@ -173,7 +173,7 @@ export function Inicio({
   const overdueFrom = commitments.filter((item) => item.overdue).reduce((min, item) => (item.date < min ? item.date : min), cycle.start)
   const windowEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + UPCOMING_DAYS + 1)
   const upcoming = timeline(data, overdueFrom < today ? overdueFrom : today, windowEnd).filter(
-    (event) => !event.paid && (event.date >= today || event.kind === 'bill' || event.kind === 'loan'),
+    (event) => !event.paid && (event.date >= today || ((event.kind === 'bill' || event.kind === 'loan') && event.amount !== 0)),
   )
   const selectedEvent = upcoming.find((event) => event.key === selected)
 

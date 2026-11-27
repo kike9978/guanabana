@@ -100,8 +100,22 @@ export function nextOccurrences(item: RepeatFields, from: Date, count: number): 
   return itemOccurrences(item, floor, to).slice(0, count)
 }
 
-export function incomeCycle(recurring: RecurringItem[], today: Date): IncomeCycle {
-  const items = recurring.filter((item) => item.active && item.type === 'income')
+/** Paydays: active income items marked main (missing reads as main). Side income projects but sets no cycle. */
+export function isMainIncome(item: RecurringItem): boolean {
+  return item.active && item.type === 'income' && item.is_main !== false
+}
+
+export function mainIncomes(recurring: RecurringItem[]): RecurringItem[] {
+  return recurring.filter(isMainIncome)
+}
+
+/**
+ * The pay cycle runs between main paydays. With `overrides`, a payday adjusted to 0 (no pay that date) is not a
+ * boundary, so bills after it stay reserved until money actually comes.
+ */
+export function incomeCycle(recurring: RecurringItem[], today: Date, overrides: RecurringOverride[] = []): IncomeCycle {
+  const items = mainIncomes(recurring)
+  const skipped = new Set(overrides.filter((row) => row.amount === 0).map((row) => `${row.recurring_id}|${row.occurrence}`))
   const now = noon(today)
 
   if (items.length === 0) {
@@ -111,7 +125,9 @@ export function incomeCycle(recurring: RecurringItem[], today: Date): IncomeCycl
 
   const back = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate(), 12)
   const ahead = new Date(now.getFullYear(), now.getMonth() + 2, now.getDate(), 12)
-  const dates = items.flatMap((item) => itemOccurrences(item, back, ahead)).sort((a, b) => a.getTime() - b.getTime())
+  const dates = items
+    .flatMap((item) => itemOccurrences(item, back, ahead).filter((date) => !skipped.has(`${item.uuid}|${dateToIso(date)}`)))
+    .sort((a, b) => a.getTime() - b.getTime())
   const previous = dates.filter((date) => date <= now).at(-1) ?? back
   const next = dates.find((date) => date > now) ?? ahead
   return { start: previous, nextIncome: next, end: next, hasSchedule: true }
@@ -147,23 +163,43 @@ export function occurrenceAmount(item: RecurringItem, occurrence: string, overri
   return overrides.get(`${item.uuid}|${occurrence}`)?.amount ?? item.amount
 }
 
+/**
+ * A bill left unregistered past payday is still owed. Bills reserve from up to this far back before the
+ * cycle start, so rolling into a new cycle never drops an overdue one. Register it, or adjust it to 0.
+ */
+export const OVERDUE_LOOKBACK_DAYS = 31
+
+/**
+ * Where bill reserves start. `overdueFrom` (settings) is the day overdue tracking began, so data saved
+ * before it never turns into a month of surprise reserves. Without it, only the current cycle counts.
+ */
+export function billWindowStart(cycle: Pick<IncomeCycle, 'start'>, overdueFrom?: string | null): Date {
+  if (!overdueFrom) return cycle.start
+  const lookback = new Date(cycle.start.getFullYear(), cycle.start.getMonth(), cycle.start.getDate() - OVERDUE_LOOKBACK_DAYS, 12)
+  const tracked = isoToDate(overdueFrom)
+  const from = tracked > lookback ? tracked : lookback
+  return from < cycle.start ? from : cycle.start
+}
+
 export function billCommitments(
   recurring: RecurringItem[],
   transactions: Transaction[],
   cycle: IncomeCycle,
   today: Date,
   overrides: RecurringOverride[] = [],
+  overdueFrom?: string | null,
 ): Commitment[] {
   const paid = new Set(
     transactions.filter((tx) => tx.recurring_id && tx.occurrence).map((tx) => `${tx.recurring_id}|${tx.occurrence}`),
   )
   const adjusted = overrideIndex(overrides)
   const now = noon(today)
+  const from = billWindowStart(cycle, overdueFrom)
 
   return recurring
     .filter((item) => item.active && item.type === 'bill' && item.frequency !== 'once')
     .flatMap((item) =>
-      itemOccurrences(item, cycle.start, cycle.end)
+      itemOccurrences(item, from, cycle.end)
         .map((date) => ({ date, occurrence: dateToIso(date) }))
         .filter(({ occurrence }) => occurrence >= item.start_date && !paid.has(`${item.uuid}|${occurrence}`))
         .map(({ date, occurrence }) => ({ date, occurrence, amount: occurrenceAmount(item, occurrence, adjusted) ?? 0 }))
@@ -258,4 +294,46 @@ export function loanCommitments(
 
 export function sumCommitments(items: Commitment[]): number {
   return sumMoney(items.map((item) => item.amount))
+}
+
+export interface ScheduledBillMatch {
+  item: RecurringItem
+  occurrence: string
+  /** The reserve for that date: its override, or the item's usual amount. */
+  amount: number | null
+  distance: number
+}
+
+const BILL_LINK_WINDOW_DAYS = 10
+
+/**
+ * Unregistered bill occurrences near `date` that an expense typed by hand could be paying. Same amount first, then
+ * the nearest date. Callers never preselect one: linking is the user's call.
+ */
+export function scheduledBillMatches(
+  recurring: RecurringItem[],
+  transactions: Transaction[],
+  date: string,
+  amount: number | null,
+  overrides: RecurringOverride[] = [],
+  ignoreTxId?: string,
+): ScheduledBillMatch[] {
+  const recorded = new Set(
+    transactions.filter((tx) => tx.recurring_id && tx.occurrence && tx.uuid !== ignoreTxId).map((tx) => `${tx.recurring_id}|${tx.occurrence}`),
+  )
+  const adjusted = overrideIndex(overrides)
+  const day = isoToDate(date)
+  const from = new Date(day.getFullYear(), day.getMonth(), day.getDate() - BILL_LINK_WINDOW_DAYS, 12)
+  const to = new Date(day.getFullYear(), day.getMonth(), day.getDate() + BILL_LINK_WINDOW_DAYS + 1, 12)
+  return recurring
+    .filter((item) => item.active && item.type === 'bill')
+    .flatMap((item) =>
+      itemOccurrences(item, from, to)
+        .map((when) => {
+          const occurrence = dateToIso(when)
+          return { item, occurrence, amount: occurrenceAmount(item, occurrence, adjusted), distance: Math.abs(daysBetween(day, when)) }
+        })
+        .filter((match) => match.occurrence >= item.start_date && !recorded.has(`${item.uuid}|${match.occurrence}`)),
+    )
+    .sort((a, b) => Number(b.amount === amount) - Number(a.amount === amount) || a.distance - b.distance || a.occurrence.localeCompare(b.occurrence))
 }

@@ -10,6 +10,7 @@ import { useMoneyData, type MoneyData } from '../db/useMoneyData'
 import { isoToDate } from '../lib/dates'
 import { formatDate, formatMoney } from '../lib/format'
 import { categoryLabel, matchesCategory } from '../lib/categories'
+import { ruleMoves } from '../lib/incomeRules'
 import { isSpending } from '../lib/ledger'
 import { isMsi } from '../lib/msi'
 import { inRange, rangeLabel, spendMethod, type ExpenseFocus, type StatsWindow } from '../lib/stats'
@@ -212,6 +213,8 @@ function TransactionList({
             ? 'Eliminar revierte el saldo y regresa el calendario anterior del préstamo.'
             : selectedTx?.loan_id
               ? 'Eliminar regresa el dinero prestado a su cuenta. El préstamo y sus cobros se quedan.'
+              : selectedTx?.type === 'income' && ruleMoves(selectedTx.uuid, data.bucketMoves).length > 0
+                ? 'Eliminar revierte el saldo y lo que la regla de ahorro apartó o transfirió a ahorro con este ingreso.'
               : selectedTx?.bucket_id || data.bucketMoves.some((move) => move.tx_id === selectedTx?.uuid)
                 ? selectedTx?.type === 'adjustment'
                   ? 'Eliminar revierte el ajuste y lo que se repartió en tus apartados.'

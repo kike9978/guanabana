@@ -1,6 +1,6 @@
 import type { Account, CreditCard, Transaction } from '../db/types'
 import type { MoneyData } from '../db/useMoneyData'
-import { incomeCycle, loanCommitments } from './cycle'
+import { billWindowStart, incomeCycle, loanCommitments } from './cycle'
 import { dateToIso, daysBetween, isoToDate } from './dates'
 import { isSpending } from './ledger'
 import { roundMoney } from './money'
@@ -67,9 +67,9 @@ export function habitualDailySpend(transactions: Transaction[], today: Date): { 
 export function projectedData(data: MoneyData, today: Date, until: Date, assumptions: ProjectionAssumptions = {}): MoneyData {
   const { incomeFactor = 1, extraExpenses = 0, dailySpend = 0 } = assumptions
   const scaled = scaleIncome(data, incomeFactor)
-  const cycle = incomeCycle(data.recurring, today)
+  const cycle = incomeCycle(data.recurring, today, data.overrides)
   const end = addDays(until, 1)
-  const bills = timeline(scaled, cycle.start, end).filter((e) => e.kind === 'bill' && !e.paid && (e.amount ?? 0) > 0)
+  const bills = timeline(scaled, billWindowStart(cycle, data.settings?.overdue_bills_from), end).filter((e) => e.kind === 'bill' && !e.paid && (e.amount ?? 0) > 0)
   const incomes = timeline(scaled, addDays(today, 1), end).filter((e) => e.kind === 'income' && !e.paid && (e.amount ?? 0) > 0)
   const installments = loanCommitments(data.loans, data.installments, data.transactions, end, today)
 

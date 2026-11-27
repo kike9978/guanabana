@@ -1,14 +1,15 @@
 import { reportError, SAVE_FAILED } from '../app/errors'
 import { useState, type FormEvent } from 'react'
 import { useScrollIntoView } from '../components/mobile'
-import { AmountField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../components/fields'
+import { AmountField, ChoiceField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../components/fields'
 import { FooterHint, Panel } from '../components/hud'
 import { StageHeader } from '../components/StageHeader'
 import { isLiquid, selectable } from '../db/accounts'
 import { createRecurring, deleteRecurring, updateRecurring } from '../db/commitments'
 import type { RecurringItem, Transaction } from '../db/types'
 import { useMoneyData, type MoneyData } from '../db/useMoneyData'
-import { billCommitments, incomeCycle, invoiceCommitments, itemOccurrences, nextOccurrences, repeatOf, sumCommitments } from '../lib/cycle'
+import { moneySnapshot } from '../lib/snapshot'
+import { billCommitments, incomeCycle, invoiceCommitments, isMainIncome, itemOccurrences, nextOccurrences, repeatOf, sumCommitments } from '../lib/cycle'
 import { dateToIso, isoToDate, todayIso } from '../lib/dates'
 import { formatDate, formatMoney } from '../lib/format'
 import { pickValid } from '../lib/forms'
@@ -75,6 +76,8 @@ function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: MoneyDa
   const [sourceId, setSourceId] = useState<string | null>(item?.cc_id ?? item?.account_id ?? null)
   const [categoryId, setCategoryId] = useState<string | null>(item?.category_id ?? null)
   const [letGo, setLetGo] = useState(false)
+  const mainCount = data.recurring.filter((row) => isMainIncome(row) && row.uuid !== item?.uuid).length
+  const [isMain, setIsMain] = useState<'yes' | 'no'>((item ? item.is_main !== false : mainCount < 2) ? 'yes' : 'no')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const copy = COPY[kind]
@@ -125,6 +128,7 @@ function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: MoneyDa
         due_day: once ? isoToDate(dueOn).getDate() : weekly ? (item?.due_day ?? isoToDate(startDate()).getDate()) : dueDay!,
         start_date: startDate(),
         issued_on: once ? issuedOn : null,
+        ...(kind === 'income' ? { is_main: isMain === 'yes' } : {}),
       }
     : null
   const preview = draft ? nextOccurrences(draft, today, PREVIEW_COUNT) : []
@@ -133,7 +137,7 @@ function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: MoneyDa
     item !== undefined &&
     draft !== null &&
     (repeat !== itemKey || draft.due_day !== item.due_day || draft.start_date !== item.start_date)
-  const cycle = incomeCycle(data.recurring, today)
+  const cycle = incomeCycle(data.recurring, today, data.overrides)
   const lost =
     item && draft && scheduleChanged
       ? (() => {
@@ -152,10 +156,16 @@ function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: MoneyDa
   const keptOverrides = data.overrides.filter((row) => !orphaned.includes(row))
   const reserved = (rows: RecurringItem[], overrides: MoneyData['overrides']) =>
     roundMoney(
-      sumCommitments(billCommitments(rows, data.transactions, cycle, today, overrides)) +
+      sumCommitments(billCommitments(rows, data.transactions, cycle, today, overrides, data.settings?.overdue_bills_from)) +
         sumCommitments(invoiceCommitments(rows, data.transactions, today, overrides)),
     )
-  const availableChange = draft && kind === 'bill' ? roundMoney(reserved(item ? [item] : [], data.overrides) - reserved([draft], keptOverrides)) : 0
+  // An income moves the cycle end, which changes which bills reserve today.
+  const incomeChange = () => {
+    if (!draft) return 0
+    const recurring = [...data.recurring.filter((row) => row.uuid !== draft.uuid), draft]
+    return roundMoney(moneySnapshot({ ...data, recurring, overrides: keptOverrides }, today).breakdown.total - moneySnapshot(data, today).breakdown.total)
+  }
+  const availableChange = !draft ? 0 : kind === 'bill' ? roundMoney(reserved(item ? [item] : [], data.overrides) - reserved([draft], keptOverrides)) : incomeChange()
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -186,6 +196,7 @@ function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: MoneyDa
         account_id: isCard ? null : activeSource || null,
         cc_id: isCard ? (activeSource ?? null) : null,
         category_id: activeCategory ?? null,
+        ...(kind === 'income' ? { is_main: isMain === 'yes' } : {}),
       }
       if (item) await updateRecurring(item, fields, orphaned.map((row) => row.uuid))
       else await createRecurring({ ...fields, type: kind, active: true })
@@ -233,6 +244,24 @@ function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: MoneyDa
       <AmountField label={copy.amountLabel} value={amount} onChange={setAmount} />
       <SelectField label={kind === 'income' ? 'Llega a' : 'Se paga desde'} value={activeSource ?? ''} onChange={setSourceId} options={accountOptions} />
       {isCard && <FieldNote>Con tarjeta tu banco no cambia. Se aparta de tu Disponible real y, al registrarlo, sube la deuda de la tarjeta.</FieldNote>}
+      {kind === 'income' && (
+        <>
+          <ChoiceField
+            label="¿Es tu ingreso principal?"
+            value={isMain}
+            onChange={setIsMain}
+            options={[
+              { value: 'yes', label: 'Sí, es mi sueldo o quincena' },
+              { value: 'no', label: 'No, es un ingreso extra' },
+            ]}
+          />
+          <FieldNote>
+            {isMain === 'yes'
+              ? 'Marca tu periodo de pago: se apartan los pagos hasta este día y aquí corren las reglas de ahorro.'
+              : 'Se proyecta, pero no corta tu periodo de pago ni activa las reglas de ahorro.'}
+          </FieldNote>
+        </>
+      )}
       {activeCategory && (
         <CategoryPicker categories={data.categories} kind={categoryKind} value={activeCategory} onChange={setCategoryId} keep={[item?.category_id]} />
       )}
@@ -319,7 +348,7 @@ function RecurringPanel({ kind, data }: { kind: Kind; data: MoneyData }) {
             {items.map(({ item, next, settled }) => (
               <tr key={item.uuid}>
                 <td className="roster-title">{item.name}</td>
-                <td className="dim" data-label="Se repite">{repeatLabel(item)}</td>
+                <td className="dim" data-label="Se repite">{item.type === 'income' && item.is_main === false ? `${repeatLabel(item)} · Extra` : repeatLabel(item)}</td>
                 <td className={`mono dim${item.frequency === 'once' && !settled && next && dateToIso(next) < todayIso() ? ' text-amber' : ''}`} data-label="Siguiente">
                   {settled ? 'Pagada' : next ? formatDate(next) : '—'}
                 </td>

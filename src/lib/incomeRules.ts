@@ -1,6 +1,6 @@
 import type { BucketMove, Category, IncomeSlot, RecurringItem, SavingsBucket, Transaction } from '../db/types'
 import { topCategoryId } from './categories'
-import { FALLBACK_CYCLE_DAYS, isPlainMonthly, itemOccurrences, repeatOf, type IncomeCycle } from './cycle'
+import { FALLBACK_CYCLE_DAYS, isPlainMonthly, itemOccurrences, mainIncomes, repeatOf, type IncomeCycle } from './cycle'
 import { dateToIso, daysBetween, isoToDate } from './dates'
 import { roundMoney } from './money'
 
@@ -10,7 +10,13 @@ export const MAIN_INCOME_KEY = 'contract_income'
 
 const MATCH_WINDOW_DAYS = 20
 
+/** Main paydays, earliest day first: the first is the 1st income, the next the 2nd. */
 export function incomeSlots(recurring: RecurringItem[]): RecurringItem[] {
+  return mainIncomes(recurring).sort((a, b) => a.due_day - b.due_day)
+}
+
+/** Every active scheduled income, main or side: what a received income can be linked to. */
+function scheduledIncomes(recurring: RecurringItem[]): RecurringItem[] {
   return recurring.filter((item) => item.active && item.type === 'income').sort((a, b) => a.due_day - b.due_day)
 }
 
@@ -32,6 +38,8 @@ export type IncomeFields = Pick<Transaction, 'type' | 'date' | 'category_id'> & 
 export function isRuleIncome(tx: IncomeFields, categories: Category[], recurring: RecurringItem[]): boolean {
   if (tx.type !== 'income') return false
   if (tx.recurring_id && incomeSlots(recurring).some((item) => item.uuid === tx.recurring_id)) return true
+  // Linked to a side income: the rules never run on it, whatever its category says.
+  if (tx.recurring_id && recurring.some((item) => item.uuid === tx.recurring_id && item.type === 'income')) return false
   if (!tx.category_id) return false
   return categories.find((c) => c.uuid === topCategoryId(tx.category_id!, categories))?.key === MAIN_INCOME_KEY
 }
@@ -111,7 +119,7 @@ export function scheduledIncomeMatches(
   const day = isoToDate(date)
   const from = new Date(day.getFullYear(), day.getMonth(), day.getDate() - LINK_WINDOW_DAYS, 12)
   const to = new Date(day.getFullYear(), day.getMonth(), day.getDate() + LINK_WINDOW_DAYS + 1, 12)
-  return incomeSlots(recurring)
+  return scheduledIncomes(recurring)
     .flatMap((item) =>
       itemOccurrences(item, from, to)
         .map((when) => ({ item, occurrence: dateToIso(when), distance: Math.abs(daysBetween(day, when)) }))
@@ -123,8 +131,16 @@ export function scheduledIncomeMatches(
     .sort((a, b) => a.distance - b.distance || a.occurrence.localeCompare(b.occurrence))
 }
 
+/** Rule moves still in effect: neither a reversal nor reversed by one. */
+export function openRuleMoves(moves: BucketMove[]): BucketMove[] {
+  const rules = moves.filter((move) => move.source !== 'manual')
+  const reversed = new Set(rules.map((move) => move.reverses_id).filter(Boolean))
+  return rules.filter((move) => !move.reverses_id && !reversed.has(move.uuid))
+}
+
+/** The savings-rule moves an income caused and that still stand. */
 export function ruleMoves(txId: string, moves: BucketMove[]): BucketMove[] {
-  return moves.filter((move) => move.income_tx_id === txId && move.source !== 'manual')
+  return openRuleMoves(moves.filter((move) => move.income_tx_id === txId))
 }
 
 export const RULE_SOURCE = { first: 'first_income', second: 'second_income' } as const

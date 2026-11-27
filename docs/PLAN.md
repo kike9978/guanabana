@@ -174,7 +174,9 @@ Short = max(0, Retirement + Travel − Real_Available)   (Real_Available after r
 
 The remainder subtracts money already in buckets and card debt, so a rule never reserves the same peso twice or treats owed money as leftover. Retirement is a share of the income, not of the whole balance. The share and the travel amount are settings, defaulting to 20% and 5,000 MXN.
 
-Which income is 1st or 2nd comes from the active recurring income items sorted by day: the earliest is the first income, the next one the second. An income linked to a recurring item uses that item. Otherwise it matches the nearest payday. With a single payday it is always the first income, and with no schedule the user picks the rule. When any main income repeats weekly, the scheduled main-income dates alternate 1st, 2nd, 1st… in date order, counting from the earliest `start_date`. Every 2 weeks then behaves like a quincena, and a weekly payday gets both rules each fortnight. Only the main income category (**Ingreso principal**) or a scheduled income triggers a rule. Loan repayments and other income never do.
+Only **main** incomes (`is_main`, asked on the Pagos fijos form; missing reads as main) set the pay cycle and the rule slots. A side income still projects and can be linked when it arrives, but it never cuts the cycle short or triggers a rule. Which income is 1st or 2nd comes from the active main income items sorted by day: the earliest is the first income, the next one the second. An income linked to a recurring item uses that item. Otherwise it matches the nearest payday. With a single payday it is always the first income, and with no schedule the user picks the rule. When any main income repeats weekly, the scheduled main-income dates alternate 1st, 2nd, 1st… in date order, counting from the earliest `start_date`. Every 2 weeks then behaves like a quincena, and a weekly payday gets both rules each fortnight. Only the main income category (**Ingreso principal**) or a scheduled main income triggers a rule. Loan repayments, side incomes, and other income never do.
+
+A savings rule into an apartado held in an Ahorro account also writes a transfer from the income's account to that account, in the same write, so Disponible real drops by what really left the bank. An income owns the rule moves it caused: deleting it reverses them, and editing its amount, date, or account offers to reverse them and apply the rule again.
 
 ---
 
@@ -307,7 +309,8 @@ AI jobs, share events, and bucket moves are append-only.
 
 - [x] **Pagos fijos** screen: income days and fixed bills (name, amount, day of month, account, category).
 - [x] Income cycle runs from the previous income day to the next one. Without income days it falls back to 15 days.
-- [x] Unpaid bills in the current cycle reduce Disponible real. Overdue ones stay reserved and show in amber.
+- [x] Unpaid bills in the current cycle reduce Disponible real. Overdue ones stay reserved and show in amber, also after payday: unregistered occurrences up to 31 days before the cycle start keep reserving (never before `settings.overdue_bills_from`, the day this started). An overdue bill can be adjusted to 0 when it was never charged.
+- [x] An expense typed by hand offers the nearby unregistered bill occurrences (“¿Es un pago fijo?”, nothing preselected), and an AI statement row that looks like a bill is saved linked to it, so a bill is never reserved and spent twice.
 - [x] Registering a bill or income opens the prefilled form. The transaction carries `recurring_id` + `occurrence`, which marks that occurrence as done.
 - [x] Status strip meter shows progress toward the next income (“En N días”).
 - [x] Edit a recurring item, and income with an unknown amount (amount left empty).
@@ -352,7 +355,7 @@ Recurring items are never registered automatically. Each occurrence stays a rese
 - [x] Rows with an override show both amounts (“1,340 MXN · normalmente 900”). **Quitar ajuste** restores the usual amount after the same preview.
 - [x] An override of 0 is allowed and reads “Sin cargo este periodo”. It reserves nothing and stays pending until registered or the ajuste is removed.
 - [x] Editing the item's usual amount never changes existing overrides. Editing its repeat lists overrides on dates that no longer occur and asks before dropping them.
-- [x] Past or registered occurrences cannot be adjusted. The registered movement is the record.
+- [x] Registered occurrences cannot be adjusted; the registered movement is the record. Past income occurrences cannot be adjusted either. An overdue bill can, so one that was never charged can be set to 0.
 
 ### Adjust one income occurrence
 
@@ -365,7 +368,7 @@ Expected income can differ on one date too: the aguinaldo quincena, a short free
 - [x] Registering that occurrence prefills the income form with the override. The saved amount is still what the user types, and the 1st or 2nd income rule runs on that amount as usual.
 - [x] An income with no usual amount can get an override, so one known payment projects while the others do not.
 - [x] Rows with an override show both amounts (“18,500 MXN · normalmente 12,000”). **Quitar ajuste** restores the usual amount after the same preview.
-- [x] An override of 0 reads “Sin ingreso este periodo”. The date still bounds the income cycle and keeps its 1st or 2nd slot, so bills, “Por ingreso” installments, and rules do not shift. It projects nothing and stays pending until registered or the ajuste is removed.
+- [x] An override of 0 reads “Sin ingreso este periodo”. The date keeps its 1st or 2nd slot, so “Por ingreso” installments and rules do not shift, but it no longer ends the cycle: bills after it stay reserved until the next payday with money. It projects nothing and stays pending until registered or the ajuste is removed.
 - [x] Editing the item's usual amount or repeat treats income overrides exactly like bill overrides: kept on amount edits, listed and asked before dropping on repeat edits.
 - [x] Past or registered occurrences cannot be adjusted.
 

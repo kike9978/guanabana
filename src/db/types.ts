@@ -120,6 +120,11 @@ export interface RecurringItem extends BaseRecord {
   start_date: string
   /** One-time bills only: the day the invoice was generated. The reserve starts then, not on the due date. */
   issued_on?: string | null
+  /**
+   * Income only. A main income (salary, quincena) sets the pay cycle and the 1st and 2nd savings rules. A side
+   * income still projects but never cuts the cycle short. Missing reads as main, so older rows keep working.
+   */
+  is_main?: boolean
   active: boolean
 }
 
@@ -281,4 +286,6 @@ export interface Settings extends BaseRecord {
   first_income_rule: { target_bucket: 'emergency' }
   second_income_rule: { retirement_pct: number; travel_mxn: number }
   plan?: PlanSettings
+  /** The day overdue bills started carrying over past payday. Older unregistered occurrences never reserve. */
+  overdue_bills_from?: string | null
 }

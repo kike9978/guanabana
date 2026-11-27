@@ -1,10 +1,10 @@
-import { fijarInAccountSplit } from '../lib/buckets'
+import { fijarInAccountSplit, ruleTransferTarget } from '../lib/buckets'
 import { todayIso } from '../lib/dates'
 import { roundMoney } from '../lib/money'
 import { reconcileBalance } from './accounts'
 import { newRecord, putMany, writeAcross } from './db'
-import { draftTransaction, recordWithBucketMoves } from './ledger'
-import type { Account, BucketMove, BucketMoveSource, SavingsBucket, Settings } from './types'
+import { draftTransaction, recordManyWithBucketMoves, recordWithBucketMoves } from './ledger'
+import type { Account, BucketMove, BucketMoveSource, SavingsBucket, Settings, Transaction } from './types'
 
 export const BUCKET_SOURCE_LABEL: Record<BucketMoveSource, string> = {
   manual: 'Manual',
@@ -199,9 +199,16 @@ export interface RuleMove {
   reason: string
 }
 
+/**
+ * Applies a savings rule. An apartado in bank or cash only gets a reserve. One in a savings or investment account
+ * also gets a transfer from the income's account, so the pesos really leave bank and Disponible real drops; deleting
+ * that transfer takes the reserve back. Transfers and moves are one write.
+ */
 export async function applyIncomeRule(fields: {
   source: Exclude<BucketMoveSource, 'manual'>
   incomeTxId: string
+  incomeAccount: Account
+  accounts: Account[]
   reconcile: { account: Account; actual: number } | null
   moves: RuleMove[]
 }): Promise<void> {
@@ -209,19 +216,33 @@ export async function applyIncomeRule(fields: {
   const moves = fields.moves.filter((move) => move.amount > 0)
   if (moves.length === 0) return
   const date = todayIso()
-  await putMany(
-    'bucket_moves',
-    moves.map((move) =>
-      newRecord<BucketMove>({
-        bucket_id: move.bucket.uuid,
-        amount: move.amount,
-        reason: move.reason,
-        source: fields.source,
-        date,
-        income_tx_id: fields.incomeTxId,
-      }),
-    ),
-  )
+  const transfers: Transaction[] = []
+  const rows = moves.map((move) => {
+    const target = ruleTransferTarget(move.bucket, fields.incomeAccount, fields.accounts)
+    const transfer = target
+      ? draftTransaction({
+          type: 'transfer',
+          amount: move.amount,
+          date,
+          account_id: fields.incomeAccount.uuid,
+          to_account_id: target.uuid,
+          bucket_id: move.bucket.uuid,
+          notes: `Al apartado ${move.bucket.name}`,
+        })
+      : null
+    if (transfer) transfers.push(transfer)
+    return newRecord<BucketMove>({
+      bucket_id: move.bucket.uuid,
+      amount: move.amount,
+      reason: move.reason,
+      source: fields.source,
+      date,
+      income_tx_id: fields.incomeTxId,
+      tx_id: transfer?.uuid ?? null,
+    })
+  })
+  if (transfers.length === 0) await putMany('bucket_moves', rows)
+  else await recordManyWithBucketMoves(transfers, rows)
 }
 
 export async function updateBucket(

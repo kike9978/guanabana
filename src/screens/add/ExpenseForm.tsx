@@ -7,6 +7,7 @@ import type { AccountType, PaymentMethod, Place } from '../../db/types'
 import type { AddFormProps } from './formProps'
 import { isoToDate, todayIso } from '../../lib/dates'
 import { formatDate, formatMoney } from '../../lib/format'
+import { scheduledBillMatches } from '../../lib/cycle'
 import { isMsi, MSI_TERMS, msiPurchase, msiSchedule, shortenMsi } from '../../lib/msi'
 import { pickValid } from '../../lib/forms'
 import { categoryOptions as categoryOptionsFor } from '../../lib/categories'
@@ -58,6 +59,7 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
   const [invalidLine, setInvalidLine] = useState<string | null>(null)
   const [msiMonths, setMsiMonths] = useState(String(editing?.msi_months ?? MSI_NONE))
   const [shortenChoice, setShortenChoice] = useState('')
+  const [link, setLink] = useState<string | null>(null)
 
   const keep = [prefill?.account_id, prefill?.cc_id]
   const accounts = selectable(data.accounts, keep)
@@ -82,8 +84,36 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
   const activeCategory = pickValid(categoryId ?? prefillCategory ?? fallbackCategory, categoryOptions)
 
   const parsedAmount = parseMoney(amount)
+
+  // A bill typed by hand can settle its scheduled occurrence, so it is not reserved and spent twice. Never preselected.
+  const fixedLink = Boolean(prefill?.loan_installment_id || (prefill?.recurring_id && !editing) || editing?.loan_id || editing?.plan_item_id)
+  const billMatches = fixedLink || parsedAmount === null || parsedAmount <= 0
+    ? []
+    : scheduledBillMatches(data.recurring, data.transactions, date, parsedAmount, data.overrides, editing?.uuid)
+  const linkOptions = [
+    { value: '', label: 'No es un pago fijo' },
+    ...billMatches.map((match) => ({
+      value: `${match.item.uuid}|${match.occurrence}`,
+      label: `${match.item.name} · ${formatDate(isoToDate(match.occurrence))}${match.amount === null ? '' : ` · ${formatMoney(match.amount, 'MXN')}`}`,
+    })),
+  ]
+  const editingLink = editing?.recurring_id && editing.occurrence ? `${editing.recurring_id}|${editing.occurrence}` : null
+  const chosenLink = link ?? editingLink ?? ''
+  const activeLink = linkOptions.some((option) => option.value === chosenLink) ? chosenLink : ''
+  const linkedMatch = billMatches.find((match) => `${match.item.uuid}|${match.occurrence}` === activeLink)
+  const [linkedId, linkedOccurrence] = fixedLink
+    ? [prefill?.recurring_id ?? null, prefill?.occurrence ?? null]
+    : linkedMatch
+      ? [linkedMatch.item.uuid, linkedMatch.occurrence]
+      : [null, null]
+  function chooseLink(value: string) {
+    setLink(value)
+    const match = billMatches.find((row) => `${row.item.uuid}|${row.occurrence}` === value)
+    if (match?.item.category_id && categoryId === null) setCategoryId(match.item.category_id)
+  }
+
   const activeCard = activeMethod === 'credit_card' ? data.cards.find((c) => c.uuid === activeSource) : undefined
-  const canMsi = Boolean(activeCard) && !prefill?.loan_installment_id && !prefill?.recurring_id && (parsedAmount === null || parsedAmount > 0)
+  const canMsi = Boolean(activeCard) && !prefill?.loan_installment_id && !linkedId && (parsedAmount === null || parsedAmount > 0)
   const months = canMsi ? Number(msiMonths) : MSI_NONE
   const msiCharges = activeCard && months > MSI_NONE && parsedAmount !== null && parsedAmount > 0
     ? msiSchedule({ date, amount: parsedAmount, months }, activeCard.statement_day)
@@ -153,8 +183,8 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
         category_id: activeCategory ?? null,
         place_id: withLines ? (place?.uuid ?? null) : (editing?.place_id ?? null),
         notes: notes.trim(),
-        recurring_id: prefill?.recurring_id ?? null,
-        occurrence: prefill?.occurrence ?? null,
+        recurring_id: linkedId,
+        occurrence: linkedOccurrence,
         loan_installment_id: prefill?.loan_installment_id ?? null,
         msi_months: activeMethod === 'credit_card' && value > 0 && months > MSI_NONE ? months : null,
       }, buildLines)
@@ -178,6 +208,21 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
         <CategoryPicker categories={data.categories} kind="expense" value={activeCategory} onChange={setCategoryId} keep={[prefill?.category_id]} />
       )}
       <TextField label="Fecha" type="date" value={date} onChange={setDate} mono />
+      {billMatches.length > 0 && (
+        <>
+          <SelectField label="¿Es un pago fijo?" value={activeLink} onChange={chooseLink} options={linkOptions} />
+          {linkedMatch ? (
+            <FieldNote>
+              {`Así ${linkedMatch.item.name} del ${formatDate(isoToDate(linkedMatch.occurrence))} deja de apartarse y no se cuenta dos veces.`}
+              {linkedMatch.amount !== null && parsedAmount !== null && linkedMatch.amount !== parsedAmount
+                ? ` Apartaba ${formatMoney(linkedMatch.amount, 'MXN')}; se guarda lo que pagaste.`
+                : ''}
+            </FieldNote>
+          ) : (
+            <FieldNote>Si este gasto paga uno de tus pagos fijos, elígelo para no contarlo dos veces.</FieldNote>
+          )}
+        </>
+      )}
       <TextField label="Nota" value={notes} onChange={setNotes} placeholder="Opcional" />
       {parsedAmount !== null && parsedAmount < 0 ? null : showLines ? (
         <>
@@ -192,7 +237,7 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
             onPlaceDraft={setPlaceDraft}
             invalidKey={invalidLine}
             amount={parsedAmount}
-            onUseSum={(sum) => setAmount(String(sum))}
+            onUseSum={(sum) => setAmount(moneyInput(sum))}
           />
           <button type="button" className="panel-verb" onClick={() => { setShowLines(false); setError(null); setInvalidLine(null) }}>
             {existingLines.length > 0 ? 'Quitar productos de este gasto' : 'Sin productos'}

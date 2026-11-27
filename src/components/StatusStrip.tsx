@@ -19,8 +19,8 @@ function daysLabel(days: number): string {
 
 export function StatusStrip({ path, db }: { path: string[]; db: DbStatus }) {
   const now = useClock()
-  const { recurring } = useMoneyData()
-  const cycle = incomeCycle(recurring, now)
+  const { recurring, overrides } = useMoneyData()
+  const cycle = incomeCycle(recurring, now, overrides)
   const progress = cycle.hasSchedule ? cycleProgress(cycle, now) : 0
   const value = cycle.nextIncome ? daysLabel(daysBetween(now, cycle.nextIncome)) : '—'
 

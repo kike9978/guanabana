@@ -11,8 +11,8 @@ export interface MoneySnapshot {
 }
 
 export function moneySnapshot(data: MoneyData, today: Date): MoneySnapshot {
-  const cycle = incomeCycle(data.recurring, today)
-  const bills = billCommitments(data.recurring, data.transactions, cycle, today, data.overrides)
+  const cycle = incomeCycle(data.recurring, today, data.overrides)
+  const bills = billCommitments(data.recurring, data.transactions, cycle, today, data.overrides, data.settings?.overdue_bills_from)
   const invoices = invoiceCommitments(data.recurring, data.transactions, today, data.overrides)
   const loans = loanCommitments(data.loans, data.installments, data.transactions, cycle.end, today)
 

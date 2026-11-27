@@ -35,6 +35,7 @@ export function AdjustOccurrenceForm({ data, event, onDone }: { data: MoneyData;
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  const overdue = noon(event.date) < noon(new Date())
   const empty = amount.trim() === ''
   const value = empty ? null : parseMoney(amount)
   const invalid = !empty && (value === null || value < 0)
@@ -96,11 +97,18 @@ export function AdjustOccurrenceForm({ data, event, onDone }: { data: MoneyData;
           <span className="mono">{change(before, after)}</span>
         </div>
       )}
+      {!income && overdue && value !== 0 && (
+        <FieldNote>Este pago ya venció y sigue apartado. Si no se cobró y ya no aplica, ponlo en 0.</FieldNote>
+      )}
       {value === 0 &&
         (income ? (
           <FieldNote>Sin ingreso este periodo: no se proyecta nada, y sigue pendiente hasta que lo registres o quites el ajuste. Tus días de ingreso no cambian.</FieldNote>
         ) : (
-          <FieldNote>Sin cargo este periodo: no se aparta nada, y sigue pendiente hasta que lo registres o quites el ajuste.</FieldNote>
+          <FieldNote>
+            {overdue
+              ? 'Sin cargo este periodo: deja de apartarse y sale de tus pendientes. Si después llega el cobro, regístralo desde ese día en Tiempo.'
+              : 'Sin cargo este periodo: no se aparta nada, y sigue pendiente hasta que lo registres o quites el ajuste.'}
+          </FieldNote>
         ))}
       {!income && !invalid && !unchanged && before === after && item.frequency === 'once' && (
         <FieldNote>Esta factura todavía no se aparta. Empieza el día en que la generaste.</FieldNote>
@@ -114,7 +122,7 @@ export function AdjustOccurrenceForm({ data, event, onDone }: { data: MoneyData;
           : 'Solo cambia lo que se aparta para esta fecha. No registra el pago ni cambia el monto de siempre.'}
       </FieldNote>
       {override && (
-        <button type="button" className="panel-verb" onClick={() => setAmount(usual === null ? '' : String(usual))}>
+        <button type="button" className="panel-verb" onClick={() => setAmount(usual === null ? '' : moneyInput(usual))}>
           Quitar ajuste
         </button>
       )}

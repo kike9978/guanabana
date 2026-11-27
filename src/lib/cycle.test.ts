@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import type { Loan, LoanInstallment, RecurringItem, Transaction } from '../db/types'
 import { scheduledMonthlyIncome } from './budgets'
-import { billCommitments, incomeCycle, invoiceCommitments, itemOccurrences, loanCommitments, nextOccurrences } from './cycle'
+import { billCommitments, incomeCycle, invoiceCommitments, itemOccurrences, loanCommitments, nextOccurrences, scheduledBillMatches } from './cycle'
 import { dateToIso } from './dates'
-import { incomeRank } from './incomeRules'
+import { incomeRank, isRuleIncome, scheduledIncomeMatches } from './incomeRules'
 import { buildSchedule, summarizeLoan } from './loans'
 import { repeatLabel, startChoices } from './repeat'
 
@@ -39,6 +39,24 @@ describe('incomeCycle', () => {
     expect(cycle.hasSchedule).toBe(false)
     expect(cycle.end.getDate()).toBe(14)
     expect(cycle.end.getMonth()).toBe(9)
+  })
+
+  test('a side income projects but does not cut the cycle or take a rule slot', () => {
+    const salary = recurring({ uuid: 'a', type: 'income', due_day: 15 })
+    const side = recurring({ uuid: 's', type: 'income', due_day: 5, amount: 50000, is_main: false })
+    const cycle = incomeCycle([salary, side], today)
+    expect(dateToIso(cycle.end)).toBe('2026-10-15')
+    expect(incomeRank({ type: 'income', date: '2026-09-15', category_id: null, recurring_id: 'a', occurrence: '2026-09-15' }, [salary, side])).toBe('first')
+    expect(isRuleIncome({ type: 'income', date: '2026-10-05', category_id: null, recurring_id: 's', occurrence: '2026-10-05' }, [], [salary, side])).toBe(false)
+    expect(scheduledIncomeMatches([salary, side], [], '2026-10-05').map((match) => match.item.uuid)).toEqual(['s', 'a'])
+  })
+
+  test('a payday adjusted to 0 is not a cycle boundary', () => {
+    const a = recurring({ uuid: 'a', type: 'income', due_day: 15 })
+    const b = recurring({ uuid: 'b', type: 'income', due_day: 30 })
+    const leave = [{ ...base, uuid: 'o', recurring_id: 'b', occurrence: '2026-09-30', amount: 0 }]
+    expect(dateToIso(incomeCycle([a, b], today, leave).end)).toBe('2026-10-15')
+    expect(dateToIso(incomeCycle([a, b], today).end)).toBe('2026-09-30')
   })
 })
 
@@ -88,10 +106,45 @@ describe('billCommitments', () => {
     expect(nextOccurrences(invoice, today, 1).map(dateToIso)).toEqual(['2026-11-17'])
   })
 
+  test('an unpaid bill from the previous cycle stays reserved after payday', () => {
+    const rent = recurring({ due_day: 14 })
+    const items = billCommitments([rent], [], cycle, today, [], '2026-09-01')
+    expect(items.map((item) => [item.occurrence, item.overdue])).toEqual([['2026-09-14', true], ['2026-10-14', false]])
+    const paid = { recurring_id: 'r', occurrence: '2026-09-14' } as Transaction
+    expect(billCommitments([rent], [paid], cycle, today, [], '2026-09-01').map((c) => c.occurrence)).toEqual(['2026-10-14'])
+  })
+
+  test('overdue carry-over never reaches before tracking started or past the lookback', () => {
+    const rent = recurring({ due_day: 14 })
+    const occurrences = (overdueFrom?: string) => billCommitments([rent], [], cycle, today, [], overdueFrom).map((c) => c.occurrence)
+    expect(occurrences()).toEqual(['2026-10-14'])
+    expect(occurrences('2026-09-15')).toEqual(['2026-10-14'])
+    const weekly = recurring({ frequency: 'weekly', interval: 1, start_date: '2026-07-03', amount: 500 })
+    const overdue = billCommitments([weekly], [], cycle, today, [], '2026-01-01').filter((c) => c.date < cycle.start)
+    expect(overdue.map((c) => c.occurrence)).toEqual(['2026-08-21', '2026-08-28', '2026-09-04', '2026-09-11'])
+  })
+
+  test('an overdue bill adjusted to 0 stops reserving', () => {
+    const skipped = [{ ...base, uuid: 'o', recurring_id: 'r', occurrence: '2026-09-14', amount: 0 }]
+    expect(billCommitments([recurring({ due_day: 14 })], [], cycle, today, skipped, '2026-09-01').map((c) => c.occurrence)).toEqual(['2026-10-14'])
+  })
+
   test('an unpaid bill earlier in the cycle stays reserved as overdue', () => {
     const items = billCommitments([recurring({ due_day: 20 })], [], cycle, today)
     expect(items).toHaveLength(1)
     expect(items[0].overdue).toBe(true)
+  })
+})
+
+describe('scheduledBillMatches', () => {
+  test('offers unregistered bills near the date, same amount first', () => {
+    const rent = recurring({ uuid: 'rent', due_day: 1, amount: 800_000 })
+    const cfe = recurring({ uuid: 'cfe', name: 'CFE', due_day: 3, amount: 90_000 })
+    const matches = scheduledBillMatches([rent, cfe], [], '2026-10-02', 90_000)
+    expect(matches.map((match) => [match.item.uuid, match.occurrence])).toEqual([['cfe', '2026-10-03'], ['rent', '2026-10-01']])
+    const paid = { uuid: 't', recurring_id: 'cfe', occurrence: '2026-10-03' } as Transaction
+    expect(scheduledBillMatches([rent, cfe], [paid], '2026-10-02', 90_000).map((match) => match.item.uuid)).toEqual(['rent'])
+    expect(scheduledBillMatches([rent, cfe], [paid], '2026-10-02', 90_000, [], 't').map((match) => match.item.uuid)).toEqual(['cfe', 'rent'])
   })
 })
 

@@ -4,6 +4,7 @@ import { complete, count, newRecord, notifyChange, openDb, settle } from './db'
 import { runDataMigrations, SETTINGS_ID } from './migrations'
 import { migrateScenarios } from './plan'
 import type { BucketRule, Category, CategoryKind, SavingsBucket, Settings } from './types'
+import { todayIso } from '../lib/dates'
 
 export { UNCATEGORIZED_KEY }
 
@@ -71,6 +72,7 @@ export async function seedDefaults(): Promise<void> {
         buffer_mxn: 0,
         first_income_rule: { target_bucket: 'emergency' },
         second_income_rule: { retirement_pct: 0.2, travel_mxn: 500_000 },
+        overdue_bills_from: todayIso(),
       }),
       uuid: SETTINGS_ID,
     })

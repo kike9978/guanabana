@@ -6,7 +6,7 @@ import { isLiquid } from '../../db/accounts'
 import { applyIncomeRule, BUCKET_SOURCE_LABEL, type RuleMove } from '../../db/buckets'
 import type { Account, BucketRule, SavingsBucket, Transaction } from '../../db/types'
 import type { MoneyData } from '../../db/useMoneyData'
-import { isHeldInLiquid } from '../../lib/buckets'
+import { isHeldInLiquid, ruleTransferTarget } from '../../lib/buckets'
 import { isoToDate } from '../../lib/dates'
 import { formatDate, formatMoney } from '../../lib/format'
 import {
@@ -167,19 +167,20 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
   }
   const field = (line: Line) => <AmountField key={line.key} label={`A ${line.label} (MXN)`} value={text(line)} onChange={setAmount(line)} />
 
-  const total = roundMoney(lines.reduce((sum, line) => sum + (value(line) ?? 0), 0))
-  const liquidTotal = roundMoney(
-    lines.reduce((sum, line) => sum + (line.bucket && isHeldInLiquid(line.bucket, data.accounts) ? value(line) ?? 0 : 0), 0),
-  )
+  // A line leaves Disponible real when it reserves in bank or cash, or when it transfers to a savings account.
+  const transferTo = (line: Line) => (line.bucket ? ruleTransferTarget(line.bucket, account, data.accounts) : undefined)
+  const leavesLiquid = (line: Line) => Boolean(line.bucket && (isHeldInLiquid(line.bucket, data.accounts) || transferTo(line)))
+  const liquidTotal = roundMoney(lines.reduce((sum, line) => sum + (leavesLiquid(line) ? value(line) ?? 0 : 0), 0))
+  const transfers = lines.filter((line) => transferTo(line) && (value(line) ?? 0) > 0)
   const after = roundMoney(available - liquidTotal)
-  const short = rule === 'second' || customs.length > 0 ? roundMoney(Math.max(0, total - Math.max(0, available))) : 0
+  const short = rule === 'second' || customs.length > 0 ? roundMoney(Math.max(0, liquidTotal - Math.max(0, available))) : 0
   const noRemainder = rule === 'first' && first.suggested === 0
   const nothingToMove = noRemainder && customs.length === 0
   const submitLabel = nothingToMove ? (gap !== 0 ? 'Guardar saldo' : 'Listo') : short > 0 ? 'Apartar de todos modos' : 'Apartar'
 
   function fit() {
     const fitted = fitInOrder(lines.map((line) => value(line) ?? 0), available)
-    setAmounts(Object.fromEntries(lines.map((line, index) => [line.key, String(fitted[index])])))
+    setAmounts(Object.fromEntries(lines.map((line, index) => [line.key, moneyInput(fitted[index])])))
   }
 
   async function submit(event: FormEvent) {
@@ -192,7 +193,14 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
     )
     setSaving(true)
     try {
-      await applyIncomeRule({ source, incomeTxId: tx.uuid, reconcile: gap !== 0 ? { account, actual: actualValue } : null, moves })
+      await applyIncomeRule({
+        source,
+        incomeTxId: tx.uuid,
+        incomeAccount: account,
+        accounts: data.accounts,
+        reconcile: gap !== 0 ? { account, actual: actualValue } : null,
+        moves,
+      })
       onDone()
     } catch (cause) {
       setError(saveErrorMessage(cause))
@@ -248,9 +256,16 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
       {!nothingToMove && (
         <div className="stat-list">
           <Row label="Disponible real con este saldo" value={available} />
-          <Row label="− Lo que apartas" value={total} />
+          <Row label="− Lo que apartas" value={liquidTotal} />
           <Row label="= Disponible real después" value={after} strong tone={after < 0 ? 'heat' : undefined} />
         </div>
+      )}
+      {transfers.length > 0 && (
+        <FieldNote>
+          {`Al apartar se transfiere de ${account.name}: ${transfers
+            .map((line) => `${money(value(line) ?? 0)} a ${transferTo(line)!.name} (${line.label})`)
+            .join(', ')}. Eliminar esa transferencia regresa lo apartado.`}
+        </FieldNote>
       )}
 
       {short > 0 && (

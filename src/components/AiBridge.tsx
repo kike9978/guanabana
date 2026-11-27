@@ -12,7 +12,7 @@ import { parseStatement, type ParsedStatement, type StatementRow } from '../lib/
 import { UNCATEGORIZED_KEY } from '../lib/categories'
 import { formatMoney } from '../lib/format'
 import { matchName, NEW_ITEM } from '../lib/priceBook'
-import { parseAmount } from '../lib/parseAmount'
+import { parseAmount, moneyInput } from '../lib/parseAmount'
 import { roundMoney } from '../lib/money'
 import { ChoiceField, FieldError, FieldNote, SelectField } from './fields'
 import { FooterHint } from './hud'
@@ -324,7 +324,7 @@ function ReceiptPreview({
       qty: item.qty === null ? '' : String(item.qty),
       unit: item.unit,
       unitPrice: '',
-      total: String(item.lineTotal),
+      total: moneyInput(item.lineTotal),
       itemChoice: matchName(item.name, data.items).exact?.uuid ?? choices[index] ?? null,
     }))
     const plan = planLines(drafts, { items: data.items, place, newPlace: created, date: receipt.date, categoryId: receipt.categoryId, parse: parseAmount })
@@ -459,9 +459,12 @@ function StatementPreview({
         date: row.date,
         account_id: account.uuid,
         payment_method: 'bank',
-        category_id: row.direction === 'out' ? (data.categories.find((c) => c.key === UNCATEGORIZED_KEY)?.uuid ?? null) : null,
+        category_id:
+          row.direction === 'out' ? (row.recurring?.categoryId ?? data.categories.find((c) => c.key === UNCATEGORIZED_KEY)?.uuid ?? null) : null,
         notes: row.description,
         source: 'ai_manual',
+        recurring_id: row.recurring?.id ?? null,
+        occurrence: row.recurring?.occurrence ?? null,
       }),
     )
     void onConfirm(records)

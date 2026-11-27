@@ -101,10 +101,13 @@ export function timeline(data: MoneyData, from: Date, to: Date): TimelineEvent[]
   return events.sort((a, b) => a.date.getTime() - b.date.getTime())
 }
 
-/** Adjusted amounts can only be set on a bill or income that is still ahead and unregistered. */
+/**
+ * Adjusted amounts can be set on an unregistered bill or income that is still ahead. An overdue bill can be
+ * adjusted too, so one that was never charged can be set to 0 instead of staying reserved.
+ */
 export function canAdjust(event: TimelineEvent, today: Date): boolean {
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate())
-  return event.recurring !== undefined && !event.paid && event.date >= start
+  return event.recurring !== undefined && !event.paid && (event.date >= start || event.kind === 'bill')
 }
 
 export function adjustLabel(event: TimelineEvent): string {

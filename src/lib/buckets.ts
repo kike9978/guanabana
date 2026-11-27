@@ -1,6 +1,6 @@
 import type { Account, BucketMove, RecurringItem, SavingsBucket } from '../db/types'
 import { isLiquid } from './accounts'
-import { FALLBACK_CYCLE_DAYS, incomeCycle, itemOccurrences } from './cycle'
+import { FALLBACK_CYCLE_DAYS, incomeCycle, itemOccurrences, mainIncomes } from './cycle'
 import { dateToIso, daysBetween, isoToDate } from './dates'
 import { roundMoney } from './money'
 
@@ -17,6 +17,16 @@ export function homeAccount(bucket: Pick<SavingsBucket, 'account_id'>, accounts:
   if (!bucket.account_id) return undefined
   const account = accounts.find((a) => a.uuid === bucket.account_id)
   return account && !isLiquid(account) ? account : undefined
+}
+
+/**
+ * Where a savings rule has to move money for this apartado: its savings or investment account, when the income
+ * landed in bank or cash. Undefined when the apartado lives in bank or cash, so a reserve is enough.
+ */
+export function ruleTransferTarget(bucket: Pick<SavingsBucket, 'account_id'>, incomeAccount: Account, accounts: Account[]): Account | undefined {
+  const home = homeAccount(bucket, accounts)
+  if (!home || home.archived || home.uuid === incomeAccount.uuid || !isLiquid(incomeAccount)) return undefined
+  return home
 }
 
 export interface HeldBucket {
@@ -95,7 +105,7 @@ export function incomeEventsUntil(recurring: RecurringItem[], today: Date, until
   const from = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, 12)
   const end = new Date(until.getFullYear(), until.getMonth(), until.getDate() + 1, 12)
   if (end <= from) return 0
-  const items = recurring.filter((item) => item.active && item.type === 'income')
+  const items = mainIncomes(recurring)
   if (items.length === 0) return Math.ceil(daysBetween(from, end) / FALLBACK_CYCLE_DAYS)
   return items.reduce((sum, item) => sum + itemOccurrences(item, from, end).length, 0)
 }

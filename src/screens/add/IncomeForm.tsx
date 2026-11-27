@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { AmountField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../../components/fields'
+import { AmountField, ChoiceField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../../components/fields'
 import { ACCOUNT_TYPE_LABEL, selectable } from '../../db/accounts'
 import { saveTransaction, saveErrorMessage } from '../../db/ledger'
-import { incomeRank, isRuleIncome, scheduledIncomeMatches } from '../../lib/incomeRules'
+import { incomeRank, isRuleIncome, ruleMoves, scheduledIncomeMatches } from '../../lib/incomeRules'
+import { sumMoney } from '../../lib/money'
 import type { AddFormProps } from './formProps'
 import { isoToDate, todayIso } from '../../lib/dates'
-import { formatDate } from '../../lib/format'
+import { formatDate, formatMoney } from '../../lib/format'
 import { pickValid } from '../../lib/forms'
 import { categoryOptions as categoryOptionsFor } from '../../lib/categories'
 import { moneyInput, parseMoney } from '../../lib/parseAmount'
@@ -22,6 +23,7 @@ export function IncomeForm({ data, onDone, onNext, onOpenAccounts, prefill, edit
   const prefillCategory = data.categories.find((c) => c.key === (prefill?.category_key ?? 'contract_income'))?.uuid ?? null
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [ruleChoice, setRuleChoice] = useState<'redo' | 'keep'>('redo')
 
   const accountOptions = selectable(data.accounts, [prefill?.account_id])
     .filter((a) => a.type !== 'unassigned')
@@ -52,6 +54,15 @@ export function IncomeForm({ data, onDone, onNext, onOpenAccounts, prefill, edit
     return <NeedsAccount onOpenAccounts={onOpenAccounts} message="Agrega una cuenta de banco o efectivo para recibir ingresos." />
   }
 
+  // An edit to what the savings rule read (amount, date, account) offers to take back what the rule set aside.
+  const appliedRules = editing ? ruleMoves(editing.uuid, data.bucketMoves) : []
+  const appliedTotal = sumMoney(appliedRules.map((move) => move.amount))
+  const ruleInputsChanged =
+    editing !== undefined &&
+    appliedRules.length > 0 &&
+    (parseMoney(amount) !== editing.amount || date !== editing.date || activeAccount !== editing.account_id)
+  const redoRule = ruleInputsChanged && ruleChoice === 'redo'
+
   const clear = (setter: (value: string) => void) => (value: string) => {
     setter(value)
     setError(null)
@@ -76,10 +87,10 @@ export function IncomeForm({ data, onDone, onNext, onOpenAccounts, prefill, edit
         recurring_id: linkedId,
         occurrence: linkedOccurrence,
         loan_installment_id: prefill?.loan_installment_id ?? null,
-      })
+      }, undefined, { reverseRuleMoves: redoRule })
       const saved = { type: 'income' as const, category_id: activeCategory ?? null, recurring_id: linkedId, date }
       const rule = incomeRank(saved, data.recurring)
-      if (!editing && onNext && rule && isRuleIncome(saved, data.categories, data.recurring)) {
+      if ((!editing || redoRule) && onNext && rule && isRuleIncome(saved, data.categories, data.recurring)) {
         onNext('savings_rule', { income_tx_id: savedId, rule })
       } else {
         onDone()
@@ -106,6 +117,24 @@ export function IncomeForm({ data, onDone, onNext, onOpenAccounts, prefill, edit
       )}
       <TextField label="Nota" value={notes} onChange={setNotes} placeholder="Opcional" />
       {editing && <FieldNote>Al guardar se revierte el saldo anterior y se aplica el nuevo.</FieldNote>}
+      {ruleInputsChanged && (
+        <>
+          <ChoiceField
+            label={`La regla de ahorro apartó ${formatMoney(appliedTotal, 'MXN')} con los datos anteriores`}
+            value={ruleChoice}
+            onChange={setRuleChoice}
+            options={[
+              { value: 'redo', label: 'Revertir y volver a aplicar' },
+              { value: 'keep', label: 'Dejarlo como está' },
+            ]}
+          />
+          <FieldNote>
+            {redoRule
+              ? 'Lo apartado (y lo transferido a ahorro) regresa a tu Disponible real y después eliges cuánto apartar con el monto nuevo.'
+              : 'Tus apartados no cambian, aunque se calcularon con el monto anterior.'}
+          </FieldNote>
+        </>
+      )}
       {error && <FieldError>{error}</FieldError>}
       <FormActions submitLabel={editing ? 'Guardar cambios' : 'Guardar ingreso'} saving={saving} onCancel={onDone} />
     </form>

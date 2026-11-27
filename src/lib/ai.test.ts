@@ -94,7 +94,14 @@ describe('parse statement', () => {
     expect(parsed.matchedAccountId).toBe('bank')
     expect(parsed.rows.map((row) => row.duplicate)).toEqual(['exact', 'possible', null])
     expect(parsed.rows[2].recurringName).toBe('Renta')
-    expect(classifyRow({ date: '2026-09-12', amount: 10, direction: 'in', description: 'Nómina' }, [], [])).toEqual({ duplicate: null, recurringName: null })
+    expect(parsed.rows[2].recurring).toEqual({ id: 'rent', occurrence: '2026-09-02', categoryId: null })
+    expect(classifyRow({ date: '2026-09-12', amount: 10, direction: 'in', description: 'Nómina' }, [], [])).toEqual({ duplicate: null, recurringName: null, recurring: null })
+  })
+
+  test('a bill occurrence already registered is not linked again', () => {
+    const paid = { ...tx({}), recurring_id: 'rent', occurrence: '2026-09-02' }
+    const row = classifyRow({ date: '2026-09-02', amount: 800_000, direction: 'out', description: 'Pago renta' }, [paid], [bill])
+    expect(row.recurring).toBeNull()
   })
 
   test('an empty statement does not parse', () => {

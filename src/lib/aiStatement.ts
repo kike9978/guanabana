@@ -1,6 +1,6 @@
 import type { Account, RecurringItem, Transaction } from '../db/types'
 import { itemOccurrences } from './cycle'
-import { isoToDate } from './dates'
+import { dateToIso, isoToDate } from './dates'
 import { normalizeName } from './priceBook'
 import { roundMoney } from './money'
 import { AiParseError, asCents, asString, dateTooFar, isoDate, readEnvelope, readFieldConfidence, type FieldConfidence } from './aiEnvelope'
@@ -14,6 +14,8 @@ export interface StatementRow {
   description: string
   duplicate: 'exact' | 'possible' | null
   recurringName: string | null
+  /** The unregistered bill occurrence this charge pays, so saving it settles that reserve instead of adding to it. */
+  recurring: { id: string; occurrence: string; categoryId: string | null } | null
 }
 
 export interface ParsedStatement {
@@ -53,19 +55,28 @@ export function classifyRow(
   row: { date: string; amount: number; direction: 'out' | 'in'; description: string },
   transactions: Transaction[],
   recurring: RecurringItem[],
-): Pick<StatementRow, 'duplicate' | 'recurringName'> {
+): Pick<StatementRow, 'duplicate' | 'recurringName' | 'recurring'> {
   const sameDay = transactions.filter((tx) => tx.date === row.date && tx.amount === row.amount && (row.direction === 'out' ? tx.type === 'expense' : tx.type === 'income'))
   const exact = sameDay.some((tx) => sameText(row.description, tx.notes))
+  const recorded = new Set(transactions.filter((tx) => tx.recurring_id && tx.occurrence).map((tx) => `${tx.recurring_id}|${tx.occurrence}`))
+  const day = isoToDate(row.date)
+  const from = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 2, 12)
+  const to = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 3, 12)
+  const occurrenceOf = (item: RecurringItem) =>
+    itemOccurrences(item, from, to)
+      .map(dateToIso)
+      .find((occurrence) => occurrence >= item.start_date && !recorded.has(`${item.uuid}|${occurrence}`))
   const bill = recurring.find((item) => {
     if (!item.active || item.type !== 'bill' || row.direction !== 'out') return false
-    const day = isoToDate(row.date)
-    const from = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 2, 12)
-    const to = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 3, 12)
-    const nearDay = itemOccurrences(item, from, to).length > 0
     const nearAmount = item.amount === null || item.amount === row.amount
-    return nearDay && nearAmount && sameText(row.description, item.name)
+    return nearAmount && sameText(row.description, item.name) && occurrenceOf(item) !== undefined
   })
-  return { duplicate: exact ? 'exact' : sameDay.length > 0 ? 'possible' : null, recurringName: bill?.name ?? null }
+  const occurrence = bill ? occurrenceOf(bill)! : null
+  return {
+    duplicate: exact ? 'exact' : sameDay.length > 0 ? 'possible' : null,
+    recurringName: bill?.name ?? null,
+    recurring: bill && occurrence ? { id: bill.uuid, occurrence, categoryId: bill.category_id } : null,
+  }
 }
 
 export function parseStatement(raw: string, context: { accounts: Account[]; transactions: Transaction[]; recurring: RecurringItem[] }, today: Date): ParsedStatement {

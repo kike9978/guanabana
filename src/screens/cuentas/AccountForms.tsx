@@ -80,7 +80,7 @@ export function CardForm({ card, onDone }: { card?: CreditCard; onDone: () => vo
   const initialCut = card ? dateToIso(lastCut(card.statement_day, today)) : null
   const keeps = card?.statement_date != null && card.statement_date === initialCut
   const [statementBalance, setStatementBalance] = useState(keeps && card?.statement_balance != null ? moneyInput(card.statement_balance) : '')
-  const [minimum, setMinimum] = useState(keeps && card?.minimum_payment != null ? String(card.minimum_payment) : '')
+  const [minimum, setMinimum] = useState(keeps && card?.minimum_payment != null ? moneyInput(card.minimum_payment) : '')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -161,7 +161,7 @@ export function CardForm({ card, onDone }: { card?: CreditCard; onDone: () => vo
             {keeps && card?.statement_balance != null && statementBalance !== moneyInput(card.statement_balance)
               ? ` Antes: ${money(card.statement_balance)} al corte.`
               : ''}
-            {keeps && card?.minimum_payment != null && minimum !== String(card.minimum_payment) ? ` Antes: ${money(card.minimum_payment)} de mínimo.` : ''}
+            {keeps && card?.minimum_payment != null && minimum !== moneyInput(card.minimum_payment) ? ` Antes: ${money(card.minimum_payment)} de mínimo.` : ''}
           </FieldNote>
         </>
       )}

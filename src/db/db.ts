@@ -67,6 +67,11 @@ const SCHEMA_STEPS: Array<(db: IDBDatabase, tx: IDBTransaction) => void> = [
       }
     }
   },
+  // v8: deleting an income finds the savings-rule moves it caused.
+  (_db, tx) => {
+    const store = tx.objectStore('bucket_moves')
+    if (!store.indexNames.contains('income_tx_id')) store.createIndex('income_tx_id', 'income_tx_id')
+  },
 ]
 
 /** v1–v5 shipped before steps were numbered; they are all the first step. */

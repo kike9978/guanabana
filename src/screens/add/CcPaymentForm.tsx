@@ -132,7 +132,7 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
             </button>
           ))}
           {payable < card.current_balance && (
-            <button type="button" className="verb-button" onClick={() => setAmount(String(payable))}>
+            <button type="button" className="verb-button" onClick={() => setAmount(moneyInput(payable))}>
               Pagar sin meses · <span className="mono">{formatMoney(payable, 'MXN')}</span>
             </button>
           )}

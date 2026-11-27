@@ -6,7 +6,7 @@ import type { Account, CreditCard } from '../../db/types'
 import type { MoneyData } from '../../db/useMoneyData'
 import { bucketsInAccount, proportionalSplit, unassignedIn } from '../../lib/buckets'
 import { roundMoney } from '../../lib/money'
-import { parseMoney } from '../../lib/parseAmount'
+import { parseMoney, moneyInput } from '../../lib/parseAmount'
 import { msiPendingByCard } from '../../lib/msi'
 import { money, realAvailableWith, type Selection } from './shared'
 
@@ -37,7 +37,7 @@ export function ReconcileForm({
   const held = savingsAccount ? bucketsInAccount(savingsAccount.uuid, data.buckets, data.bucketMoves) : []
   const splitting = held.length > 0 && gap !== null && gap !== 0
   const suggested = splitting ? proportionalSplit(gap, held.map((row) => ({ id: row.bucket.uuid, weight: row.balance }))) : {}
-  const lineText = (id: string) => (lines ? (lines[id] ?? '') : String(suggested[id] ?? 0))
+  const lineText = (id: string) => (lines ? (lines[id] ?? '') : moneyInput(suggested[id] ?? 0))
   const lineValue = (id: string) => (lines ? parseMoney(lines[id] || '0') : (suggested[id] ?? 0))
   const assigned = roundMoney(held.reduce((sum, row) => sum + (lineValue(row.bucket.uuid) ?? 0), 0))
   const leftover = gap === null ? 0 : roundMoney(gap - assigned)
