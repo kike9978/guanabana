@@ -34,6 +34,9 @@ const installment: LoanInstallment = {
 function data(extra: Partial<MoneyData> = {}): MoneyData {
   return {
     loaded: true,
+    lines: [],
+    items: [],
+    places: [],
     accounts: [bank],
     cards: [],
     categories: [],

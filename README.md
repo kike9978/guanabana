@@ -1,75 +1,41 @@
-# React + TypeScript + Vite
+# Guanabana
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Local-first cashflow and savings app for people who live in MXN and get paid on a few income events a month. It answers one question: **¿Cuánto tengo de verdad?** That's what you really have, minus what is already promised before your next income.
 
-Currently, two official plugins are available:
+There is no backend. All data stays in the browser (IndexedDB). AI features are manual and opt-in: the app writes a prompt, you paste the model's JSON back, and the app validates it before anything is saved.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Product scope and visual system: [`docs/PLAN.md`](docs/PLAN.md) (source of truth)
+- Product, UI, and phone rules: [`.cursor/rules/`](.cursor/rules)
 
-## React Compiler
+## Develop
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Requires [Bun](https://bun.sh).
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+bun install
+bun run dev        # Vite dev server
+bun run check      # typecheck + lint + tests
+bun run build      # production build in dist/, including the service worker
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+User-facing copy is Spanish (Mexico). Code, schemas and identifiers are English.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Layout
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+| Path | What lives there |
+|---|---|
+| `src/lib/` | Pure money logic: real available, income cycle, loans, budgets, projections. Covered by unit tests. |
+| `src/db/` | IndexedDB access. `ledger.ts` is the only writer of movements and balances, and each write is one atomic transaction. |
+| `src/db/db.ts` | Schema. Change it by appending a step to `SCHEMA_STEPS`; never edit a shipped step. |
+| `src/db/migrations.ts` | Data fix-ups that run on start and after a restore (safe to rerun). |
+| `src/db/backup.ts` | Backup export (optionally encrypted), validation, restore with undo. |
+| `src/screens/` | One file per screen; `add/` and `loans/` hold their forms. Screens other than Inicio load on demand. |
+| `src/components/` | Shared HUD pieces (`hud.tsx`, `fields.tsx`) and the shell. |
+| `sw/service-worker.js` | Service worker template. The build fills in the asset list and a build id. |
 
-```
+## Data rules worth knowing
+
+- Balances are stored on each account and card, and only `ledger.ts` changes them. Each row also keeps an `opening_balance`, and **Ajustes → Revisión de saldos** flags any balance that no longer equals its opening balance plus its movements.
+- Amounts are MXN numbers rounded to centavos with `roundMoney`; add lists with `sumMoney`.
+- A restore replaces everything, and the previous data is kept for **Deshacer restauración**.
+- Tests that touch IndexedDB use `fake-indexeddb` (see `src/db/*.test.ts`).

@@ -1474,7 +1474,8 @@ select.input option {
 
 /* Error strip: one heat line under the status strip, or in place of a screen that failed to render. */
 
-.error-strip {
+.error-strip,
+.update-strip {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1484,4 +1485,9 @@ select.input option {
   border-radius: var(--radius);
   color: var(--heat);
   font-size: var(--text-label);
+}
+
+.update-strip {
+  border-color: var(--cyan);
+  color: var(--cyan);
 }

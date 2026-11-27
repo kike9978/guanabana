@@ -1,6 +1,6 @@
 import type { Tone } from '../components/hud'
 import type { Account, CreditCard } from '../db/types'
-import { roundMoney } from './money'
+import { roundMoney, sumMoney } from './money'
 import { payableBalance } from './msi'
 
 export interface RealAvailableBreakdown {
@@ -29,14 +29,15 @@ export interface RealAvailableInput {
 }
 
 function sumBalances(accounts: Account[], type: Account['type']): number {
-  return accounts
+  const balances = accounts
     .filter((account) => account.type === type && account.currency === 'MXN')
-    .reduce((sum, account) => sum + account.current_balance, 0)
+    .map((account) => account.current_balance)
+  return sumMoney(balances)
 }
 
 /** Every card reserves its whole payable balance; the strategy only changes the next payment. */
 export function ccReserve(cards: CreditCard[], msiPending: Record<string, number> = {}): number {
-  return cards.reduce((sum, card) => sum + payableBalance(card, msiPending), 0)
+  return sumMoney(cards.map((card) => payableBalance(card, msiPending)))
 }
 
 export function computeRealAvailable({

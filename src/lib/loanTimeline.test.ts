@@ -43,6 +43,9 @@ const installments: LoanInstallment[] = months.map((due_date, i) => ({
 function data(): MoneyData {
   return {
     loaded: true,
+    lines: [],
+    items: [],
+    places: [],
     accounts: [bank],
     cards: [],
     categories: [],

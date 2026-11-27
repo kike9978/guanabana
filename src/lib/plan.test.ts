@@ -4,7 +4,6 @@ import type { MoneyData } from '../db/useMoneyData'
 import { roundMoney } from './money'
 import { cardDrawsLeft, planDelta, projectPlan, type PlanInput } from './plan'
 import { projectedAvailable } from './projection'
-import { projectedAvailable } from './projection'
 
 const base = { updated_at: '2026-09-01T00:00:00.000Z' }
 const bank: Account = { ...base, uuid: 'bbva', name: 'BBVA', type: 'checking', currency: 'MXN', current_balance: 10000, balance_date: '2026-09-01' }

@@ -5,6 +5,7 @@ import '@fontsource/roboto-condensed/latin-700.css'
 import './index.css'
 import App from './App.tsx'
 import { installGlobalErrorNet } from './app/errors'
+import { registerServiceWorker } from './app/updates'
 
 installGlobalErrorNet()
 
@@ -14,8 +15,4 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js')
-  })
-}
+if (import.meta.env.PROD) registerServiceWorker()

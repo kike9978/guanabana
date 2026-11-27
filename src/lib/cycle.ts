@@ -1,3 +1,4 @@
+import { sumMoney } from './money'
 import type { Loan, LoanInstallment, RecurringItem, RecurringOverride, Transaction } from '../db/types'
 import { dateToIso, daysBetween, isoToDate } from './dates'
 import { paidInstallmentIds } from './loans'
@@ -256,5 +257,5 @@ export function loanCommitments(
 }
 
 export function sumCommitments(items: Commitment[]): number {
-  return Math.round(items.reduce((sum, item) => sum + item.amount, 0) * 100) / 100
+  return sumMoney(items.map((item) => item.amount))
 }

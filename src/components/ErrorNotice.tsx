@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { clearError, useReportedError } from '../app/errors'
+import { applyUpdate, useWaitingUpdate } from '../app/updates'
 
 export function ErrorNotice() {
   const message = useReportedError()
@@ -9,6 +10,20 @@ export function ErrorNotice() {
       <span>{message}</span>
       <button type="button" className="panel-verb" onClick={clearError}>
         Cerrar
+      </button>
+    </div>
+  )
+}
+
+/** A new version installed in the background. Switching reloads the app, so the user picks the moment. */
+export function UpdateNotice() {
+  const available = useWaitingUpdate()
+  if (!available) return null
+  return (
+    <div className="update-strip" role="status">
+      <span>Hay una versión nueva de Guanabana.</span>
+      <button type="button" className="panel-verb" onClick={applyUpdate}>
+        Actualizar
       </button>
     </div>
   )

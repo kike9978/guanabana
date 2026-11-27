@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import {
   addLabel,
   prefillFrom,
@@ -13,22 +13,24 @@ import {
 import { useRouter } from './app/router'
 import { AddSheet } from './components/AddSheet'
 import { CommandBar } from './components/CommandBar'
-import { ErrorNotice, StageErrorBoundary } from './components/ErrorNotice'
+import { ErrorNotice, StageErrorBoundary, UpdateNotice } from './components/ErrorNotice'
 import { LockGate } from './components/LockGate'
 import { StatusStrip } from './components/StatusStrip'
 import { useLocalDb } from './db/useLocalDb'
 import { MoneyDataProvider } from './db/useMoneyData'
-import { AddScreen } from './screens/AddScreen'
-import { Ahorro } from './screens/Ahorro'
-import { Ajustes } from './screens/Ajustes'
-import { Compromisos } from './screens/Compromisos'
-import { Cuentas } from './screens/Cuentas'
 import { Inicio } from './screens/Inicio'
-import { Movimientos } from './screens/Movimientos'
-import { Prestamos } from './screens/Prestamos'
-import { Proyeccion } from './screens/Proyeccion'
-import { Tiempo } from './screens/Tiempo'
 import './App.css'
+
+// Inicio ships with the app; every other screen loads on first visit. Offline, the service worker has them all.
+const AddScreen = lazy(() => import('./screens/AddScreen').then((m) => ({ default: m.AddScreen })))
+const Ahorro = lazy(() => import('./screens/Ahorro').then((m) => ({ default: m.Ahorro })))
+const Ajustes = lazy(() => import('./screens/Ajustes').then((m) => ({ default: m.Ajustes })))
+const Compromisos = lazy(() => import('./screens/Compromisos').then((m) => ({ default: m.Compromisos })))
+const Cuentas = lazy(() => import('./screens/Cuentas').then((m) => ({ default: m.Cuentas })))
+const Movimientos = lazy(() => import('./screens/Movimientos').then((m) => ({ default: m.Movimientos })))
+const Prestamos = lazy(() => import('./screens/Prestamos').then((m) => ({ default: m.Prestamos })))
+const Proyeccion = lazy(() => import('./screens/Proyeccion').then((m) => ({ default: m.Proyeccion })))
+const Tiempo = lazy(() => import('./screens/Tiempo').then((m) => ({ default: m.Tiempo })))
 
 function routePath(route: Route): string[] {
   switch (route.kind) {
@@ -103,9 +105,12 @@ function App() {
       <MoneyDataProvider>
         <div className="shell">
           <StatusStrip path={routePath(route)} db={db} />
+          <UpdateNotice />
           <ErrorNotice />
           <main className="stage">
-            <StageErrorBoundary resetKey={routePath(route).join('/')}>{renderStage()}</StageErrorBoundary>
+            <StageErrorBoundary resetKey={routePath(route).join('/')}>
+              <Suspense fallback={null}>{renderStage()}</Suspense>
+            </StageErrorBoundary>
           </main>
           <CommandBar
             active={route.kind === 'tab' ? route.tab : null}

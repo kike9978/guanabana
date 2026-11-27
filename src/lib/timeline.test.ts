@@ -33,6 +33,9 @@ const installment: LoanInstallment = {
 function data(transactions: Transaction[] = [], overrides: RecurringOverride[] = []): MoneyData {
   return {
     loaded: true,
+    lines: [],
+    items: [],
+    places: [],
     accounts: [],
     cards: [],
     categories: [],
