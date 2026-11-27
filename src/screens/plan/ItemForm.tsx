@@ -1,0 +1,114 @@
+import { useState, type FormEvent } from 'react'
+import { AmountField, ChoiceField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../../components/fields'
+import { selectable } from '../../db/accounts'
+import { addPlanItem, updatePlanItem, type PlanItemFields } from '../../db/plan'
+import type { BucketDraw, PlanItem } from '../../db/types'
+import type { MoneyData } from '../../db/useMoneyData'
+import { bucketBalance } from '../../lib/buckets'
+import { categoryOptions } from '../../lib/categories'
+import { todayIso } from '../../lib/dates'
+import { MSI_TERMS } from '../../lib/msi'
+import { parseAmount } from '../../lib/parseAmount'
+import { DrawLines } from './parts'
+import { money, MSI_NONE } from './shared'
+
+export function ItemForm({ data, item, items, onDone }: { data: MoneyData; item: PlanItem | null; items: PlanItem[]; onDone: (uuid: string | null) => void }) {
+  const [name, setName] = useState(item?.name ?? '')
+  const [amount, setAmount] = useState(item ? String(item.amount) : '')
+  const [when, setWhen] = useState<'date' | 'asap'>(item && !item.target_date ? 'asap' : 'date')
+  const [date, setDate] = useState(item?.target_date ?? todayIso())
+  const [cardId, setCardId] = useState(item?.payment_method === 'credit_card' ? (item.card_id ?? '') : '')
+  const [msiMonths, setMsiMonths] = useState(item?.msi_months ?? MSI_NONE)
+  const [categoryId, setCategoryId] = useState(item?.category_id ?? '')
+  const [draws, setDraws] = useState((item?.bucket_draws ?? []).map((d) => ({ bucket_id: d.bucket_id, amount: String(d.amount) })))
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const cards = selectable(data.cards, [cardId])
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    const value = parseAmount(amount)
+    if (!name.trim()) return setError('Ponle nombre a tu deseo.')
+    if (value === null || value <= 0) return setError('Escribe un monto mayor a cero.')
+    if (when === 'date' && !date) return setError('Elige una fecha o marca lo antes posible.')
+    const parsed: BucketDraw[] = []
+    for (const draw of draws) {
+      const drawValue = parseAmount(draw.amount || '0')
+      if (drawValue === null || drawValue < 0) return setError('Revisa los montos de los apartados.')
+      if (drawValue > 0) parsed.push({ bucket_id: draw.bucket_id, amount: drawValue })
+    }
+    if (parsed.reduce((sum, d) => sum + d.amount, 0) > value) return setError('Los apartados suman más que el deseo.')
+    const fields: PlanItemFields = {
+      name: name.trim(),
+      amount: value,
+      target_date: when === 'date' ? date : null,
+      enabled: item?.enabled ?? true,
+      payment_method: cardId ? 'credit_card' : 'bank',
+      card_id: cardId || null,
+      msi_months: cardId && msiMonths !== MSI_NONE ? msiMonths : null,
+      category_id: categoryId || null,
+      bucket_draws: parsed,
+      notes: item?.notes ?? '',
+    }
+    setSaving(true)
+    try {
+      if (item) {
+        await updatePlanItem(item, fields)
+        onDone(item.uuid)
+      } else {
+        onDone((await addPlanItem(items, fields)).uuid)
+      }
+    } catch {
+      setError('No se pudo guardar. Intenta de nuevo.')
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form className="form" onSubmit={submit} noValidate>
+      <TextField label="Qué quieres" value={name} onChange={(v) => { setName(v); setError(null) }} placeholder="Ej. Laptop" autoFocus={!item} />
+      <AmountField label="Monto (MXN)" value={amount} onChange={(v) => { setAmount(v); setError(null) }} />
+      <ChoiceField
+        label="Cuándo"
+        value={when}
+        onChange={setWhen}
+        options={[
+          { value: 'date', label: 'En una fecha' },
+          { value: 'asap', label: 'Lo antes posible' },
+        ]}
+      />
+      {when === 'date' && <TextField label="Fecha" type="date" value={date} onChange={setDate} mono />}
+      {cards.length > 0 && (
+        <SelectField
+          label="Pagar con"
+          value={cardId}
+          onChange={setCardId}
+          options={[{ value: '', label: 'Banco o efectivo' }, ...cards.map((c) => ({ value: c.uuid, label: `Tarjeta ${c.name}` }))]}
+        />
+      )}
+      {cardId && (
+        <ChoiceField
+          label="Meses sin intereses"
+          value={String(msiMonths)}
+          onChange={(v) => setMsiMonths(Number(v))}
+          options={[{ value: String(MSI_NONE), label: 'No' }, ...MSI_TERMS.map((term) => ({ value: String(term), label: String(term) }))]}
+        />
+      )}
+      <SelectField
+        label="Categoría"
+        value={categoryId}
+        onChange={setCategoryId}
+        options={[{ value: '', label: 'Sin categoría' }, ...categoryOptions(data.categories, 'expense', [categoryId])]}
+      />
+      <h3 className="field-label">Usar apartados</h3>
+      <DrawLines data={data} draws={draws} onChange={setDraws} noteFor={(id) => `Hoy tiene ${money(bucketBalance(data.buckets.find((b) => b.uuid === id)!, data.bucketMoves))}`} />
+      <FieldNote>
+        {cardId
+          ? 'Con tarjeta, lo del apartado cubre los cargos conforme entran a tu corte.'
+          : 'Opcional. El plan usa lo que tendría el apartado en esa fecha, con tus reglas y aportes.'}
+      </FieldNote>
+      {error && <FieldError>{error}</FieldError>}
+      <FormActions submitLabel={item ? 'Guardar deseo' : 'Agregar deseo'} saving={saving} onCancel={() => onDone(item?.uuid ?? null)} />
+    </form>
+  )
+}

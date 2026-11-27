@@ -29,7 +29,7 @@ User-facing copy is Spanish (Mexico). Code, schemas and identifiers are English.
 | `src/db/db.ts` | Schema. Change it by appending a step to `SCHEMA_STEPS`; never edit a shipped step. |
 | `src/db/migrations.ts` | Data fix-ups that run on start and after a restore (safe to rerun). |
 | `src/db/backup.ts` | Backup export (optionally encrypted), validation, restore with undo. |
-| `src/screens/` | One file per screen; `add/` and `loans/` hold their forms. Screens other than Inicio load on demand. |
+| `src/screens/` | One file per screen. Larger screens keep their forms and dossiers in a folder of their own (`add/`, `loans/`, `plan/`, `ahorro/`, `cuentas/`), with shared constants in `shared.ts`. Screens other than Inicio load on demand. |
 | `src/components/` | Shared HUD pieces (`hud.tsx`, `fields.tsx`) and the shell. |
 | `sw/service-worker.js` | Service worker template. The build fills in the asset list and a build id. |
 
@@ -38,4 +38,5 @@ User-facing copy is Spanish (Mexico). Code, schemas and identifiers are English.
 - Balances are stored on each account and card, and only `ledger.ts` changes them. Each row also keeps an `opening_balance`, and **Ajustes → Revisión de saldos** flags any balance that no longer equals its opening balance plus its movements.
 - Amounts are MXN numbers rounded to centavos with `roundMoney`; add lists with `sumMoney`.
 - A restore replaces everything, and the previous data is kept for **Deshacer restauración**.
+- Every write is announced to other open tabs (BroadcastChannel), so they reload what changed.
 - Tests that touch IndexedDB use `fake-indexeddb` (see `src/db/*.test.ts`).
