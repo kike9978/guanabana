@@ -1,8 +1,8 @@
 import type { BucketMove, Category, IncomeSlot, RecurringItem, RecurringOverride, SavingsBucket, Transaction } from '../db/types'
 import { topCategoryId } from './categories'
-import { FALLBACK_CYCLE_DAYS, isPlainMonthly, itemOccurrences, mainIncomes, occurrenceAmount, overrideIndex, repeatOf, type IncomeCycle } from './cycle'
+import { FALLBACK_CYCLE_DAYS, isPlainMonthly, itemOccurrences, mainIncomes, occurrenceAmount, overrideIndex, repeatOf, type Commitment, type IncomeCycle } from './cycle'
 import { dateToIso, daysBetween, isoToDate } from './dates'
-import { roundMoney } from './money'
+import { roundMoney, sumMoney } from './money'
 
 export type IncomeRule = 'first' | 'second'
 
@@ -187,6 +187,8 @@ export interface FirstRuleInput {
   income: number
   reserved: number
   cardReserve: number
+  /** Still owed from before this income: overdue bills and installments, and invoices already issued. */
+  unpaid?: number
 }
 
 export interface FirstRulePlan extends FirstRuleInput {
@@ -195,7 +197,7 @@ export interface FirstRulePlan extends FirstRuleInput {
 }
 
 export function planFirstIncome(input: FirstRuleInput): FirstRulePlan {
-  const remainder = roundMoney(input.liquid - input.income - input.reserved - input.cardReserve)
+  const remainder = roundMoney(input.liquid - input.income - input.reserved - input.cardReserve - (input.unpaid ?? 0))
   return { ...input, remainder, suggested: Math.max(0, remainder) }
 }
 
@@ -263,4 +265,14 @@ export function suggestedIncomeLink(
     const expected = occurrenceAmount(match.item, match.occurrence, adjusted)
     return expected !== null && expected > 0 && Math.abs(amount - expected) <= expected * LINK_AMOUNT_TOLERANCE
   })
+}
+
+/**
+ * What the previous period still owes when an income dated `incomeDate` arrives: unpaid bills and installments due
+ * before it, plus every invoice already issued. The first rule never treats that money as leftover.
+ */
+export function unpaidBeforeIncome(commitments: Commitment[], invoices: Commitment[], incomeDate: string): number {
+  const invoiceKeys = new Set(invoices.map((row) => row.key))
+  const earlier = commitments.filter((row) => !invoiceKeys.has(row.key) && dateToIso(row.date) < incomeDate)
+  return sumMoney([...earlier, ...invoices].map((row) => row.amount))
 }

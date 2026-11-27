@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { AmountField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../../components/fields'
 import { byDefaultOrder, isLiquid, selectable } from '../../db/accounts'
 import { fundFromBucketBatch } from '../../db/buckets'
-import { draftTransaction, recordBatch, saveTransaction, saveErrorMessage, type LedgerBatch } from '../../db/ledger'
+import { announceSaved, draftTransaction, recordBatch, saveTransaction, saveErrorMessage, type LedgerBatch } from '../../db/ledger'
 import { cardDrawBatch } from '../../db/plan'
 import type { Account, PlanItem, SavingsBucket } from '../../db/types'
 import { useRecords } from '../../db/useRecords'
@@ -126,7 +126,9 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
       }
       if (!editing && account && (stagedDraw || stagedFund)) {
         const batch = stagedBatch(account)
-        await recordBatch({ ...batch, records: [...batch.records, draftTransaction(fields)] })
+        const records = [...batch.records, draftTransaction(fields)]
+        await recordBatch({ ...batch, records })
+        announceSaved('Pago guardado', records, batch.moves.filter((move) => !move.tx_id))
       } else {
         await saveTransaction(editing, fields)
       }

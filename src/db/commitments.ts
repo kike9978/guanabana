@@ -1,6 +1,6 @@
 import { installmentPaymentPlan, isUnscheduled, planExtraPayment, type ExtraMode, type ScheduleRow } from '../lib/loans'
 import { newRecord, writeAcross } from './db'
-import { draftTransaction, recordLoan, recordManyWithInstallments, recordWithInstallments, removeLoan } from './ledger'
+import { announceSaved, draftTransaction, recordLoan, recordManyWithInstallments, recordWithInstallments, removeLoan } from './ledger'
 import type { Account, Loan, LoanInstallment, RecurringItem, RecurringOverride, Transaction } from './types'
 
 type RecurringFields = Omit<RecurringItem, 'uuid' | 'updated_at'>
@@ -151,12 +151,14 @@ export async function payInstallment(
     const replaced = { ...row, status: 'superseded' as const, replaced_by: record.uuid, updated_at: now }
     const rest = newRecord<LoanInstallment>({ ...plan.rest, loan_id: loan.uuid, status: 'scheduled', created_by: record.uuid })
     await recordWithInstallments(record, [replaced, rest])
+    announceSaved('Pago parcial guardado', [record])
     return
   }
 
   const payment = draftTransaction({ ...fields, type, amount: plan.kind === 'extra' ? plan.installment : fields.amount, loan_installment_id: row.uuid })
   if (plan.kind === 'exact') {
     await recordManyWithInstallments([payment], [])
+    announceSaved(loan.direction === 'borrowed' ? 'Pago guardado' : 'Cobro guardado', [payment])
     return
   }
   const extra = draftTransaction({ ...fields, type, amount: plan.extra, notes: `Abono extra ${loan.name}`, loan_extra_id: loan.uuid })
@@ -164,4 +166,5 @@ export async function payInstallment(
   const replaced = schedule.replaced.map((open) => ({ ...open, status: 'superseded' as const, replaced_by: extra.uuid, updated_at: now }))
   const created = schedule.rows.map((next) => newRecord<LoanInstallment>({ ...next, loan_id: loan.uuid, status: 'scheduled', created_by: extra.uuid }))
   await recordManyWithInstallments([payment, extra], [...replaced, ...created])
+  announceSaved('Cuota y abono extra guardados', [payment, extra])
 }

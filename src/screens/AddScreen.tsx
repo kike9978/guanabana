@@ -52,6 +52,7 @@ export function AddScreen({
               {type === 'loan' && <LoanForm data={data} onDone={onDone} />}
               {type === 'refund' && <ExpenseForm {...formProps} refundMode />}
               {type === 'recurring' && <RecurringForm kind="bill" data={data} onDone={onDone} />}
+              {type === 'payday' && <RecurringForm kind="income" data={data} onDone={onDone} />}
               {type === 'bucket' && <BucketForm data={data} onDone={onDone} onCreated={onDone} />}
             </>
           )}

@@ -228,6 +228,36 @@ describe('indexed ledger lookups', () => {
     }
   })
 
+  test('Deshacer after a partial or extra installment payment brings the schedule back', async () => {
+    const account = await bank()
+    const loan = newRecord<Loan>({
+      name: 'Tío', direction: 'borrowed', lender_label: 'Tío', principal: 4000, currency: 'MXN', interest: 'none', rate_annual: null,
+      installment_amount: 2000, frequency: 'monthly', first_due_date: '2026-02-01', installment_count: 2, pay_from_account_id: account.uuid, status: 'active',
+    })
+    const rows = ['2026-02-01', '2026-03-01'].map((due_date) =>
+      newRecord<LoanInstallment>({ loan_id: loan.uuid, due_date, amount: 2000, principal_part: 2000, interest_part: 0, status: 'scheduled' }))
+    await recordLoan(loan, rows)
+    const fields = { date: '2026-02-01', account_id: account.uuid, cc_id: null, payment_method: 'bank' as const, category_id: null, notes: '' }
+    const state = async () => ({ installments: await getAll<LoanInstallment>('loan_installments'), transactions: await getAll<Transaction>('transactions') })
+    const open = async () => (await getAll<LoanInstallment>('loan_installments')).filter((row) => row.status === 'scheduled').map((row) => row.amount).sort()
+    const events: SavedEvent[] = []
+    const stop = onSaved((event) => events.push(event))
+    try {
+      await payInstallment(loan, rows[0], await state(), { ...fields, amount: 500 })
+      expect(events.at(-1)!.message).toBe('Pago parcial guardado')
+      await events.at(-1)!.undo()
+      expect([await open(), (await getAll<Transaction>('transactions')).length]).toEqual([[2000, 2000], 0])
+
+      await payInstallment(loan, rows[0], await state(), { ...fields, amount: 3000 }, 'shorten')
+      expect(events.at(-1)!.message).toBe('Cuota y abono extra guardados')
+      await events.at(-1)!.undo()
+      expect([await open(), (await getAll<Transaction>('transactions')).length]).toEqual([[2000, 2000], 0])
+      expect((await getAll<Account>('accounts'))[0].current_balance).toBe(1000)
+    } finally {
+      stop()
+    }
+  })
+
   test('paying the last installment marks the loan paid, and undoing it reopens it', async () => {
     const account = await bank()
     const loan = newRecord<Loan>({

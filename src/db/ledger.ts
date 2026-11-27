@@ -330,6 +330,36 @@ function announce(event: SavedEvent): void {
   for (const listener of savedListeners) listener(event)
 }
 
+/**
+ * Offers Deshacer for a save of several movements: they are deleted newest first, so an abono extra restores its
+ * schedule before the payment it followed goes. `looseMoves` are apartado moves no movement owns (a draw from an
+ * apartado in bank or cash); they get one reversing move each.
+ */
+export function announceSaved(message: string, records: Transaction[], looseMoves: BucketMove[] = []): void {
+  announce({
+    message,
+    undo: async () => {
+      for (const record of [...records].reverse()) await deleteTransaction(record)
+      if (looseMoves.length === 0) return
+      const date = todayIso()
+      await applyLedger({
+        bucketMoves: looseMoves.map((move) =>
+          newRecord<BucketMove>({
+            bucket_id: move.bucket_id,
+            amount: -move.amount,
+            reason: 'Se deshizo el pago',
+            source: move.source,
+            date,
+            income_tx_id: null,
+            reverses_id: move.uuid,
+            plan_item_id: move.plan_item_id ?? null,
+          }),
+        ),
+      })
+    },
+  })
+}
+
 export async function saveTransaction(
   editing: Transaction | undefined,
   fields: DraftFields,

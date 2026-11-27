@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { BucketMove, Category, RecurringItem, SavingsBucket, Transaction } from '../db/types'
 import { incomeCycle } from './cycle'
 import {
+  unpaidBeforeIncome,
   suggestedIncomeLink,
   customShares,
   fitInOrder,
@@ -186,5 +187,20 @@ describe('suggestedIncomeLink', () => {
     const bonus = [{ uuid: 'o', updated_at: '', recurring_id: 'q', occurrence: '2026-11-15', amount: 3_000_000 }]
     expect(suggestedIncomeLink(matches, 2_900_000, bonus)?.item.uuid).toBe('q')
     expect(suggestedIncomeLink(matches, 1_500_000, bonus)).toBeUndefined()
+  })
+})
+
+describe('unpaidBeforeIncome', () => {
+  const row = (key: string, date: string, amount: number) => ({ key, kind: 'bill' as const, date: new Date(`${date}T12:00:00`), label: key, amount, overdue: true })
+
+  test('counts what was due before the income and every issued invoice, never later bills', () => {
+    const rent = row('rent', '2026-11-10', 800_000)
+    const internet = row('internet', '2026-11-20', 60_000)
+    const invoice = row('sat', '2026-12-17', 400_000)
+    expect(unpaidBeforeIncome([rent, internet, invoice], [invoice], '2026-11-15')).toBe(1_200_000)
+  })
+
+  test('the first rule leaves owed money out of the remainder', () => {
+    expect(planFirstIncome({ liquid: 2_000_000, income: 1_500_000, reserved: 0, cardReserve: 0, unpaid: 300_000 }).suggested).toBe(200_000)
   })
 })

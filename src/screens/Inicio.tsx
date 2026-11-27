@@ -30,7 +30,7 @@ const UPCOMING_DAYS = 14
 /** Where each setup step is done: a form in Agregar, or the screen that holds it. */
 const SETUP_TARGET: Record<SetupStepId, { kind: 'add'; to: AddType } | { kind: 'screen'; to: SubScreen }> = {
   money: { kind: 'screen', to: 'accounts' },
-  paydays: { kind: 'screen', to: 'commitments' },
+  paydays: { kind: 'add', to: 'payday' },
   bills: { kind: 'add', to: 'recurring' },
   cards: { kind: 'screen', to: 'accounts' },
   loans: { kind: 'add', to: 'loan' },

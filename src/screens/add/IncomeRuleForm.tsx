@@ -15,6 +15,7 @@ import {
   incomeRank,
   isRuleIncome,
   planFirstIncome,
+  unpaidBeforeIncome,
   planSecondIncome,
   RULE_SOURCE,
   ruleMoves,
@@ -23,6 +24,7 @@ import {
 import { roundMoney } from '../../lib/money'
 import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import { moneySnapshot } from '../../lib/snapshot'
+import { invoiceCommitments } from '../../lib/cycle'
 import type { AddFormProps } from './formProps'
 
 const RECENT_DAYS = 62
@@ -120,7 +122,9 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
     )
   }
 
-  const breakdown = moneySnapshot(data, new Date()).breakdown
+  const now = new Date()
+  const snapshot = moneySnapshot(data, now)
+  const breakdown = snapshot.breakdown
   const actualValue = parseMoney(actual)
   const gap = actualValue === null ? 0 : roundMoney(actualValue - account.current_balance)
   const liquidGap = isLiquid(account) ? gap : 0
@@ -128,7 +132,8 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
   const available = roundMoney(breakdown.total + liquidGap)
   const settings = data.settings
 
-  const first = planFirstIncome({ liquid, income: tx.amount, reserved: breakdown.bucketsInLiquid, cardReserve: breakdown.ccReserve })
+  const unpaid = unpaidBeforeIncome(snapshot.commitments, invoiceCommitments(data.recurring, data.transactions, now, data.overrides), tx.date)
+  const first = planFirstIncome({ liquid, income: tx.amount, reserved: breakdown.bucketsInLiquid, cardReserve: breakdown.ccReserve, unpaid })
   const second = planSecondIncome({
     income: tx.amount,
     retirementPct: settings?.second_income_rule.retirement_pct ?? 0.2,
@@ -225,6 +230,7 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
             <Row label="− Este ingreso" value={first.income} />
             <Row label="− Ya apartado" value={first.reserved} />
             <Row label="− Deuda TDC" value={first.cardReserve} />
+            {unpaid > 0 && <Row label="− Pagos pendientes y facturas" value={unpaid} />}
             <Row label="= Sobrante del ingreso anterior" value={first.remainder} strong />
           </div>
           {noRemainder ? (

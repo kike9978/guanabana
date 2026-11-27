@@ -1201,6 +1201,11 @@ button.calendar-day {
     content: none;
   }
 
+  .roster-stack tr.roster-month {
+    padding: var(--space-3) 0 0;
+    border-bottom: 0;
+  }
+
   .roster-stack td.num {
     white-space: nowrap;
   }
@@ -1631,6 +1636,7 @@ select.input option {
 
 .roster-month th {
   padding-top: var(--space-3);
+  padding-bottom: var(--space-1);
   text-align: left;
   font-weight: 400;
   font-size: var(--text-label);
@@ -1642,4 +1648,10 @@ select.input option {
 
 .search-bar {
   margin-bottom: var(--space-3);
+}
+
+/* The first month opens the list: no space above it. */
+.roster-month:first-child th,
+.roster-stack tr.roster-month:first-child {
+  padding-top: 0;
 }

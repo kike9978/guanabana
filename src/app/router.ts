@@ -19,6 +19,7 @@ const ADD_SLUG: Record<AddType, string> = {
   loan: 'prestamo',
   refund: 'reembolso',
   recurring: 'pago-fijo',
+  payday: 'dia-de-ingreso',
   bucket: 'apartado',
 }
 

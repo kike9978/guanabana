@@ -20,6 +20,7 @@ export const ADD_TYPES = [
   { id: 'transfer', label: 'Transferencia', key: 'T', group: 'record' },
   { id: 'cc_payment', label: 'Pago TDC', key: 'P', group: 'record' },
   { id: 'refund', label: 'Reembolso', key: 'E', group: 'record' },
+  { id: 'payday', label: 'Día de ingreso', key: 'D', group: 'create' },
   { id: 'recurring', label: 'Pago fijo', key: 'F', group: 'create' },
   { id: 'loan', label: 'Préstamo', key: 'L', group: 'create' },
   { id: 'bucket', label: 'Apartado', key: 'A', group: 'create' },
@@ -30,7 +31,7 @@ export type AddType = (typeof ADD_TYPES)[number]['id']
 
 export const ADD_GROUPS = [
   { id: 'record', title: 'Registrar', hint: 'Dinero que ya se movió.' },
-  { id: 'create', title: 'Crear', hint: 'Lo que viene: pagos que se repiten, préstamos y apartados.' },
+  { id: 'create', title: 'Crear', hint: 'Lo que viene: ingresos y pagos que se repiten, préstamos y apartados.' },
 ] as const
 
 export const MOVEMENT_VIEWS = [
