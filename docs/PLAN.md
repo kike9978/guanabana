@@ -60,9 +60,10 @@ Phone is the primary surface. Wide screens keep the dossier as a right column; n
 2. **Stage** — the active pattern (roster, grade cards, or dossier).
 3. **Command bar** — five tabs as glyphs plus a short label: Inicio, Tiempo, Movimientos, Ahorro, Planear (id `proyeccion`). Active tab is brighter cyan with a 1px underline; on a form or setup screen the tab it was opened from stays lit, quieter. Key glyphs (A, B, X…) only show where there is a hover-capable pointer. Movimientos switches view (Lista, Estadísticas, Presupuesto, Precios): everything about money that already moved. Planear is everything ahead: **¿Puedo comprarlo?** at the top, then the wish list and its assumptions. Those are display changes, not more tabs.
 4. **Add** — a command-bar verb (`+`), not a shadowed floating button. Two groups: **Registrar** (money that moved: Gasto, Ingreso, Transferencia, Pago TDC, Reembolso) and **Crear** (something that will drive the future: Pago fijo, Préstamo, Apartado). The savings rule is not here: it is offered after saving a main income, on Inicio, and in Ahorro.
-5. **Inicio verbs** — only Gasto and Ingreso. Setup screens are reached from the ≡ menu and the account chips.
-6. **Sparkle** — AI Bridge, only on data-entry surfaces.
-7. **Share** — on a scenario, a transaction, a bucket, a month, and Settings.
+5. **Inicio verbs** — only Gasto and Ingreso. Setup screens are reached from the ≡ menu and the account chips. Until setup is done, **Para empezar** on Inicio lists Saldo o cuentas, Días de ingreso, Pagos fijos, Tarjetas, Préstamos, and Respaldo; each opens where it is done, optional ones take “No aplica”, and Ocultar hides the list (per device). Without paydays the hero reads “estimado”.
+6. **Saved** — every movement saved from a form shows “… guardado · Deshacer” above the command bar for a few seconds. Deshacer deletes a new movement or puts an edited one back; it is not offered when an edit also changed product lines or a savings rule.
+7. **Sparkle** — AI Bridge, only on data-entry surfaces.
+8. **Share** — on a scenario, a transaction, a bucket, a month, and Settings.
 
 ### Tokens
 
@@ -384,7 +385,7 @@ Expected income can differ on one date too: the aguinaldo quincena, a short free
 - [x] Refunds: a negative expense on a card reduces card debt and is not income.
 - [x] Meses sin intereses: a card expense can be split into 3, 6, 9, 12, 18, or 24 monthly charges (`msi_months`). The form previews the charge and the first and last cut. Card debt rises by the total; a full-strategy card reserves only the charges whose period has opened. The card roster and dossier show “a meses por cobrar” and each plan (charges posted, monthly amount, last cut). **Pagar sin meses** prefills the payment without the charges still to come. Movimientos marks the row “N MSI”. Refunds and bill or loan payments never use MSI.
 - [x] Transfer between accounts does not change Real Available except when it moves money in or out of a liquid account.
-- [x] Roster list: select, name, amount, method. Filter by method without leaving the HUD.
+- [x] Roster list: select, name, amount, method. Filter by method without leaving the HUD. Search by note, place, category, account, or amount as typed (“450”, “1,200”), filter by account or card and by category, grouped by month.
 - [x] Delete a movement after confirm. The balance effect is reversed in the same write.
 - [x] Edit a movement (reverse the old effect, apply the new one in one write). Reuses the add forms; links to bills and loan installments are kept. Adjustments are delete-only.
 

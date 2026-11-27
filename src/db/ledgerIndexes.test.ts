@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { closeDb, DB_VERSION, getAll, newRecord, openDb, putMany } from './db'
-import { deleteTransaction, draftTransaction, recordLoan, recordTransaction, recordWithBucketMoves, saveTransaction } from './ledger'
+import { deleteTransaction, draftTransaction, onSaved, type SavedEvent, recordLoan, recordTransaction, recordWithBucketMoves, saveTransaction } from './ledger'
 import { ruleMoves } from '../lib/incomeRules'
 import { applyIncomeRule } from './buckets'
 import { payInstallment } from './commitments'
@@ -204,6 +204,28 @@ describe('indexed ledger lookups', () => {
     const summary = summarizeLoan(loan, now.installments, now.transactions)
     expect([summary.remaining, summary.installmentsLeft]).toEqual([1000, 1])
     expect(now.installments.find((row) => row.status === 'scheduled' && row.due_date === '2026-03-01')?.amount).toBe(1000)
+  })
+
+  test('Deshacer takes back a new movement or an edit', async () => {
+    const account = await bank()
+    const events: SavedEvent[] = []
+    const stop = onSaved((event) => events.push(event))
+    const balance = async () => (await getAll<Account>('accounts'))[0].current_balance
+    try {
+      await saveTransaction(undefined, { type: 'expense', amount: 300, date: '2026-01-02', account_id: account.uuid })
+      expect([events[0].message, await balance()]).toEqual(['Gasto guardado', 700])
+      await events[0].undo()
+      expect([await balance(), (await getAll<Transaction>('transactions')).length]).toEqual([1000, 0])
+
+      const again = await saveTransaction(undefined, { type: 'expense', amount: 300, date: '2026-01-02', account_id: account.uuid })
+      const saved = (await getAll<Transaction>('transactions')).find((row) => row.uuid === again)!
+      await saveTransaction(saved, { type: 'expense', amount: 500, date: '2026-01-02', account_id: account.uuid })
+      expect([events.at(-1)!.message, await balance()]).toEqual(['Cambios guardados', 500])
+      await events.at(-1)!.undo()
+      expect([await balance(), (await getAll<Transaction>('transactions'))[0].amount]).toEqual([700, 300])
+    } finally {
+      stop()
+    }
   })
 
   test('paying the last installment marks the loan paid, and undoing it reopens it', async () => {

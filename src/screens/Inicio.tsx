@@ -6,7 +6,10 @@ import { OpeningBalancePanel } from '../components/OpeningBalancePanel'
 import { StageHeader } from '../components/StageHeader'
 import { findOpeningAccount, isLiquid } from '../db/accounts'
 import { FieldError } from '../components/fields'
-import { backupReminderDue, snoozeBackupReminder } from '../db/backupReminder'
+import { backupReminderDue, lastBackupAt, snoozeBackupReminder } from '../db/backupReminder'
+import { hideSetup, setupHidden, skippedSetupSteps, skipSetupStep } from '../db/setupState'
+import { SetupChecklist } from '../components/SetupChecklist'
+import { setupComplete, setupSteps, type SetupStepId } from '../lib/setup'
 import { updateSettings } from '../db/buckets'
 import type { Account } from '../db/types'
 import { useMoneyData, useMoneySnapshot, type MoneyData } from '../db/useMoneyData'
@@ -23,6 +26,16 @@ import { nextPayments, overdueCardPayments, paymentLabel } from '../lib/statemen
 import { adjustedNote, adjustLabel, canAdjust, timeline, type TimelineEvent } from '../lib/timeline'
 
 const UPCOMING_DAYS = 14
+
+/** Where each setup step is done: a form in Agregar, or the screen that holds it. */
+const SETUP_TARGET: Record<SetupStepId, { kind: 'add'; to: AddType } | { kind: 'screen'; to: SubScreen }> = {
+  money: { kind: 'screen', to: 'accounts' },
+  paydays: { kind: 'screen', to: 'commitments' },
+  bills: { kind: 'add', to: 'recurring' },
+  cards: { kind: 'screen', to: 'accounts' },
+  loans: { kind: 'add', to: 'loan' },
+  backup: { kind: 'screen', to: 'settings' },
+}
 
 function sumType(accounts: Account[], type: Account['type']): number {
   return roundMoney(accounts.filter((a) => a.type === type).reduce((sum, a) => sum + a.current_balance, 0))
@@ -171,6 +184,8 @@ export function Inicio({
   const [selected, setSelected] = useState<string | null>(null)
   const [adjusting, setAdjusting] = useState<string | null>(null)
   const [backupDue, setBackupDue] = useState(() => backupReminderDue())
+  const [skipped, setSkipped] = useState(skippedSetupSteps)
+  const [setupOff, setSetupOff] = useState(setupHidden)
   const accounts = data.accounts.filter((a) => !a.archived || a.current_balance !== 0)
   const cards = data.cards.filter((c) => !c.archived || c.current_balance !== 0)
   const now = new Date()
@@ -194,6 +209,8 @@ export function Inicio({
       )
     : []
 
+  const steps = setupSteps({ accounts: data.accounts, cards: data.cards, recurring: data.recurring, loans: data.loans, lastBackup: lastBackupAt(), skipped })
+  const showSetup = data.loaded && !setupOff && !setupComplete(steps)
   const overdueDates = [
     ...commitments.filter((item) => item.overdue).map((item) => item.date),
     ...overdueCardPayments(cards.filter((card) => !card.archived), data.transactions, now).map((missed) => missed.due),
@@ -263,8 +280,23 @@ export function Inicio({
             Ingreso
           </button>
         </div>
+        {showSetup && (
+          <SetupChecklist
+            steps={steps}
+            onOpen={(id) => {
+              const target = SETUP_TARGET[id]
+              if (target.kind === 'add') onAdd(target.to)
+              else onOpenScreen(target.to)
+            }}
+            onSkip={(id) => setSkipped(skipSetupStep(id))}
+            onHide={() => {
+              hideSetup()
+              setSetupOff(true)
+            }}
+          />
+        )}
         {showOpening && <OpeningBalancePanel key={opening?.updated_at ?? 'new'} opening={opening} />}
-        {backupDue && data.transactions.length > 0 && (
+        {backupDue && data.transactions.length > 0 && !showSetup && (
           <BackupReminderPanel
             last={backupDue.last}
             onBackup={() => onOpenScreen('settings')}
@@ -374,6 +406,7 @@ export function Inicio({
           <p className={`hero-figure tone-${tone}`}>
             {formatAmount(breakdown.total)}
             <span className="hero-currency">MXN</span>
+            {hasMoneyData && !cycle.hasSchedule && <span className="hero-note">estimado</span>}
           </p>
           <div className="stat-list">
             {rows.map((row) => (

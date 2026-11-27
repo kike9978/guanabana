@@ -305,6 +305,31 @@ export function updateTransaction(previous: Transaction, next: Transaction, line
 }
 
 /** With `buildLines`, the transaction's lines are replaced in the same write. Without it, lines stay as they are. */
+/** A save the user can take back right away: the shell shows it with Deshacer. */
+export interface SavedEvent {
+  message: string
+  undo: () => Promise<void>
+}
+
+const savedListeners = new Set<(event: SavedEvent) => void>()
+
+export function onSaved(listener: (event: SavedEvent) => void): () => void {
+  savedListeners.add(listener)
+  return () => savedListeners.delete(listener)
+}
+
+const SAVED_LABEL: Record<Transaction['type'], string> = {
+  expense: 'Gasto guardado',
+  income: 'Ingreso guardado',
+  transfer: 'Transferencia guardada',
+  cc_payment: 'Pago guardado',
+  adjustment: 'Ajuste guardado',
+}
+
+function announce(event: SavedEvent): void {
+  for (const listener of savedListeners) listener(event)
+}
+
 export async function saveTransaction(
   editing: Transaction | undefined,
   fields: DraftFields,
@@ -312,11 +337,24 @@ export async function saveTransaction(
   options: SaveOptions = {},
 ): Promise<string> {
   if (editing) {
-    await updateTransaction(editing, { ...editing, ...fields }, buildLines?.(editing.uuid), options)
+    const lines = buildLines?.(editing.uuid)
+    const saved: Transaction = { ...editing, ...fields, uuid: editing.uuid, updated_at: new Date().toISOString() }
+    await applyLedger({ remove: editing, put: saved, lines, reverseRuleMoves: options.reverseRuleMoves })
+    // Undo puts the old row back. Not offered when lines or rule moves changed too: those don't come back with it.
+    if (!lines && !options.reverseRuleMoves) {
+      announce({
+        message: 'Cambios guardados',
+        undo: () => applyLedger({ remove: saved, put: { ...editing, updated_at: new Date().toISOString() } }),
+      })
+    }
     return editing.uuid
   }
   const record = draftTransaction(fields)
   await applyLedger({ put: record, lines: buildLines?.(record.uuid) })
+  announce({
+    message: record.type === 'expense' && record.amount < 0 ? 'Reembolso guardado' : SAVED_LABEL[record.type],
+    undo: () => deleteTransaction(record),
+  })
   return record.uuid
 }
 

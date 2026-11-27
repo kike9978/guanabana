@@ -345,6 +345,19 @@
   color: var(--heat);
 }
 
+.hero-note {
+  margin-left: var(--space-2);
+  font-size: var(--text-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.setup-list td:first-child {
+  width: 1.5em;
+  color: var(--cyan);
+}
+
 .hero-figure.tone-tight {
   color: var(--amber);
 }
@@ -1583,4 +1596,36 @@ select.input option {
   .key-glyph {
     display: none;
   }
+}
+
+.saved-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--command-bar-height, 64px) + var(--space-3));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: min(92vw, 480px);
+  padding: var(--space-2) var(--space-4);
+  transform: translateX(-50%);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.roster-month th {
+  padding-top: var(--space-3);
+  text-align: left;
+  font-weight: 400;
+  font-size: var(--text-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--cyan);
+  border-bottom: 1px solid var(--line);
+}
+
+.search-bar {
+  margin-bottom: var(--space-3);
 }

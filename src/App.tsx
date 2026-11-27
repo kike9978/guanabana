@@ -16,6 +16,7 @@ import { CommandBar } from './components/CommandBar'
 import { ErrorNotice, StageErrorBoundary, UpdateNotice } from './components/ErrorNotice'
 import { LockGate } from './components/LockGate'
 import { MenuSheet } from './components/MenuSheet'
+import { SavedToast } from './components/SavedToast'
 import { StatusStrip, type Crumb } from './components/StatusStrip'
 import { useLocalDb } from './db/useLocalDb'
 import { MoneyDataProvider } from './db/useMoneyData'
@@ -142,6 +143,7 @@ function App() {
             onAdd={() => setAddOpen(true)}
           />
           <AddSheet open={addOpen} onClose={() => setAddOpen(false)} onPick={(type) => openAdd(type)} />
+          <SavedToast />
           <MenuSheet open={menuOpen} onClose={() => setMenuOpen(false)} onPick={openScreen} />
         </div>
       </MoneyDataProvider>

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { isEditable, MOVEMENT_VIEWS, type EditableTransaction, type MovementView } from '../app/navigation'
 import { AiBridge } from '../components/AiBridge'
+import { SelectField, TextField } from '../components/fields'
 import { FooterHint, Panel, Rail } from '../components/hud'
 import { StageHeader } from '../components/StageHeader'
 import { deleteTransaction, LedgerBlockedError } from '../db/ledger'
@@ -9,7 +10,8 @@ import { UNCATEGORIZED_KEY } from '../db/seed'
 import { useMoneyData, type MoneyData } from '../db/useMoneyData'
 import { isoToDate } from '../lib/dates'
 import { formatDate, formatMoney } from '../lib/format'
-import { categoryLabel, matchesCategory } from '../lib/categories'
+import { categoryLabel, categoryOptions as categoryOptionsFor, matchesCategory } from '../lib/categories'
+import { matchesSearch } from '../lib/search'
 import { ruleMoves } from '../lib/incomeRules'
 import { isSpending } from '../lib/ledger'
 import { isMsi } from '../lib/msi'
@@ -33,6 +35,12 @@ const TYPE_LABEL: Record<Transaction['type'], string> = {
   transfer: 'Transferencia',
   cc_payment: 'Pago TDC',
   adjustment: 'Ajuste',
+}
+
+const MONTH = new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric' })
+
+function monthLabel(month: string): string {
+  return MONTH.format(isoToDate(`${month}-01`))
 }
 
 const EMPTY_LIST = 'Aún no hay movimientos. Usa Agregar para registrar el primero.'
@@ -90,13 +98,34 @@ function TransactionList({
   onClearFocus: () => void
 }) {
   const [filter, setFilter] = useState<MethodFilter>('all')
+  const [query, setQuery] = useState('')
+  const [sourceFilter, setSourceFilter] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fallbackId = data.categories.find((c) => c.key === UNCATEGORIZED_KEY)?.uuid ?? null
 
+  const sourceOptions = [
+    { value: '', label: 'Todas' },
+    ...data.accounts.filter((a) => !a.archived).map((a) => ({ value: a.uuid, label: a.name })),
+    ...data.cards.filter((c) => !c.archived).map((c) => ({ value: c.uuid, label: `Tarjeta ${c.name}` })),
+  ]
+  const categoryFilterOptions = [
+    { value: '', label: 'Todas' },
+    ...categoryOptionsFor(data.categories, 'expense'),
+    ...categoryOptionsFor(data.categories, 'income'),
+  ]
+  const searching = !focus && (query.trim() !== '' || sourceFilter !== '' || categoryFilter !== '')
   const rows = data.transactions
     .filter((tx) => (focus ? matchesFocus(tx, focus, data, fallbackId) : matchesFilter(tx, filter, data)))
+    .filter((tx) => !sourceFilter || [tx.account_id, tx.to_account_id, tx.cc_id].includes(sourceFilter))
+    .filter((tx) => !categoryFilter || matchesCategory(tx.category_id, categoryFilter, data.categories))
+    .filter((tx) => {
+      if (!query.trim()) return true
+      const row = describe(tx, data)
+      return matchesSearch(query, [row.concept, row.source, tx.notes, data.places.find((p) => p.uuid === tx.place_id)?.name], tx.amount)
+    })
     .sort((a, b) => b.date.localeCompare(a.date) || b.updated_at.localeCompare(a.updated_at))
   const selectedTx = rows.find((tx) => tx.uuid === selected)
 
@@ -125,7 +154,29 @@ function TransactionList({
           </button>
         </div>
       ) : (
-        <Rail label="Método" items={FILTERS} active={filter} onSelect={setFilter} />
+        <>
+          <Rail label="Método" items={FILTERS} active={filter} onSelect={setFilter} />
+          <div className="form search-bar">
+            <TextField label="Buscar" value={query} onChange={setQuery} placeholder="Nota, lugar, categoría o monto" />
+            <div className="field-row">
+              <SelectField label="Cuenta o tarjeta" value={sourceFilter} onChange={setSourceFilter} options={sourceOptions} />
+              <SelectField label="Categoría" value={categoryFilter} onChange={setCategoryFilter} options={categoryFilterOptions} />
+            </div>
+            {searching && (
+              <button
+                type="button"
+                className="panel-verb"
+                onClick={() => {
+                  setQuery('')
+                  setSourceFilter('')
+                  setCategoryFilter('')
+                }}
+              >
+                {`${rows.length} ${rows.length === 1 ? 'movimiento' : 'movimientos'} · Limpiar búsqueda`}
+              </button>
+            )}
+          </div>
+        </>
       )}
       <Panel>
         <div className="roster-fit">
@@ -144,14 +195,23 @@ function TransactionList({
                 <td colSpan={4}>—</td>
               </tr>
             )}
-            {rows.map((tx) => {
+            {rows.map((tx, index) => {
+              const month = tx.date.slice(0, 7)
+              const header = index === 0 || rows[index - 1].date.slice(0, 7) !== month
               const row = describe(tx, data)
               const sub = [isMsi(tx) ? `${tx.msi_months} MSI` : null, data.places.find((p) => p.uuid === tx.place_id)?.name, tx.notes]
                 .filter(Boolean)
                 .join(' · ')
               return (
+                <Fragment key={tx.uuid}>
+                {header && (
+                  <tr className="roster-month">
+                    <th scope="colgroup" colSpan={4}>
+                      {monthLabel(month)}
+                    </th>
+                  </tr>
+                )}
                 <tr
-                  key={tx.uuid}
                   className="roster-row"
                   aria-selected={tx.uuid === selected}
                   tabIndex={0}
@@ -171,6 +231,7 @@ function TransactionList({
                     {row.signed === 0 ? formatMoney(tx.amount, tx.currency) : formatMoney(row.signed, tx.currency)}
                   </td>
                 </tr>
+                </Fragment>
               )
             })}
           </tbody>
@@ -222,7 +283,9 @@ function TransactionList({
                   : 'Eliminar revierte la transferencia y los movimientos de su apartado.'
                 : 'Eliminar revierte el saldo de la cuenta o tarjeta.'
           : rows.length === 0
-            ? EMPTY_LIST
+            ? searching
+              ? 'Ningún movimiento coincide con tu búsqueda.'
+              : EMPTY_LIST
             : 'Toca un movimiento para ver acciones.'}
       </FooterHint>
     </>
