@@ -26,7 +26,42 @@ export const STORES = [
 export type StoreName = (typeof STORES)[number]
 
 const DB_NAME = 'guanabana'
-const DB_VERSION = 5
+
+/**
+ * Schema steps, run in order from the version on disk. Append a step to change the schema; never edit a shipped one.
+ * Data fix-ups that don't need a schema change live in `migrations.ts` instead.
+ */
+const SCHEMA_STEPS: Array<(db: IDBDatabase, tx: IDBTransaction) => void> = [
+  // v1–v5: every store keyed by uuid, with an updated_at index. Re-running it only adds stores that are missing.
+  (db) => {
+    for (const name of STORES) {
+      if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'uuid' }).createIndex('updated_at', 'updated_at')
+    }
+  },
+  // v6: lookups the ledger does on every write, so a save doesn't read whole stores.
+  (_db, tx) => {
+    const index = (store: StoreName, name: string) => {
+      const objectStore = tx.objectStore(store)
+      if (!objectStore.indexNames.contains(name)) objectStore.createIndex(name, name)
+    }
+    index('transaction_lines', 'transaction_id')
+    index('transaction_lines', 'item_id')
+    index('bucket_moves', 'tx_id')
+    index('loan_installments', 'loan_id')
+    index('loan_installments', 'created_by')
+    index('loan_installments', 'replaced_by')
+    index('transactions', 'loan_installment_id')
+    index('transactions', 'loan_extra_id')
+  },
+]
+
+/** v1–v5 shipped before steps were numbered; they are all the first step. */
+const LEGACY_VERSIONS = 5
+export const DB_VERSION = LEGACY_VERSIONS + SCHEMA_STEPS.length - 1
+
+function stepsFrom(oldVersion: number): number {
+  return oldVersion <= LEGACY_VERSIONS ? 0 : oldVersion - LEGACY_VERSIONS + 1
+}
 
 let dbPromise: Promise<IDBDatabase> | null = null
 
@@ -34,19 +69,22 @@ export function openDb(): Promise<IDBDatabase> {
   dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION)
 
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = (event) => {
       const db = request.result
-      for (const name of STORES) {
-        if (!db.objectStoreNames.contains(name)) {
-          const store = db.createObjectStore(name, { keyPath: 'uuid' })
-          store.createIndex('updated_at', 'updated_at')
-        }
-      }
+      const tx = request.transaction!
+      // A fresh database runs every step; an upgrade runs only the steps after its version.
+      for (const step of SCHEMA_STEPS.slice(stepsFrom(event.oldVersion))) step(db, tx)
     }
+
+    request.onblocked = () => console.warn('Guanabana is open in another tab with an older version; close it to finish updating.')
 
     request.onsuccess = () => {
       const db = request.result
-      db.onversionchange = () => db.close()
+      // A newer version opened in another tab: let it upgrade, and reopen on the next read or write.
+      db.onversionchange = () => {
+        db.close()
+        dbPromise = null
+      }
       resolve(db)
     }
 
@@ -57,6 +95,13 @@ export function openDb(): Promise<IDBDatabase> {
   })
 
   return dbPromise
+}
+
+/** Closes the open connection so tests (and a restore) can start from a fresh `openDb()`. */
+export async function closeDb(): Promise<void> {
+  const pending = dbPromise
+  dbPromise = null
+  if (pending) (await pending.catch(() => null))?.close()
 }
 
 export function settle<T>(request: IDBRequest<T>): Promise<T> {
@@ -123,15 +168,16 @@ export async function writeAcross(writes: StoreWrite[]): Promise<void> {
 }
 
 const CHANGE_EVENT = 'guanabana:db-change'
+const changes = new EventTarget()
 
 export function notifyChange(store: StoreName): void {
-  window.dispatchEvent(new CustomEvent<StoreName>(CHANGE_EVENT, { detail: store }))
+  changes.dispatchEvent(new CustomEvent<StoreName>(CHANGE_EVENT, { detail: store }))
 }
 
 export function onStoreChange(store: StoreName, listener: () => void): () => void {
   const handler = (event: Event) => {
     if ((event as CustomEvent<StoreName>).detail === store) listener()
   }
-  window.addEventListener(CHANGE_EVENT, handler)
-  return () => window.removeEventListener(CHANGE_EVENT, handler)
+  changes.addEventListener(CHANGE_EVENT, handler)
+  return () => changes.removeEventListener(CHANGE_EVENT, handler)
 }

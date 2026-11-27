@@ -1,19 +1,18 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 
 const NARROW = '(max-width: 899px)'
 
 /** Focus a selection dossier on a phone and close it with Escape. */
 export function useDossierSheet(openKey: string | null, onClose: () => void) {
   const ref = useRef<HTMLElement>(null)
-  const closeRef = useRef(onClose)
-  closeRef.current = onClose
+  const close = useEffectEvent(onClose)
 
   useEffect(() => {
     if (!openKey) return
     if (!window.matchMedia(NARROW).matches) return
     ref.current?.focus({ preventScroll: true })
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeRef.current()
+      if (event.key === 'Escape') close()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { reportError, SAVE_FAILED } from '../app/errors'
 import { useDossierSheet, useScrollIntoView } from '../components/mobile'
 import type { AddPrefill, AddType } from '../app/navigation'
 import { FooterHint, Panel, StatBar } from '../components/hud'
@@ -46,6 +47,16 @@ function LoanDossier({
   const unscheduled = isUnscheduled(loan)
   const abonos = data.transactions.filter((tx) => tx.loan_extra_id === loan.uuid).sort((a, b) => b.date.localeCompare(a.date))
   const today = todayIso()
+
+  async function act(write: () => Promise<void>, then: () => void) {
+    try {
+      await write()
+      then()
+    } catch (error) {
+      console.error(error)
+      reportError(SAVE_FAILED)
+    }
+  }
 
   function payNext() {
     if (!summary.next) return
@@ -135,21 +146,21 @@ function LoanDossier({
               <>
                 {handedOver ? (
                   <>
-                    <button type="button" className="verb-button verb-danger" onClick={() => deleteLoan(loan, data.installments).then(onClose)}>
+                    <button type="button" className="verb-button verb-danger" onClick={() => void act(() => deleteLoan(loan, data.installments), onClose)}>
                       <span className="key-glyph">X</span>
                       Conservar movimiento
                     </button>
                     <button
                       type="button"
                       className="verb-button verb-danger"
-                      onClick={() => deleteLoan(loan, data.installments, handedOver).then(onClose)}
+                      onClick={() => void act(() => deleteLoan(loan, data.installments, handedOver), onClose)}
                     >
                       <span className="key-glyph">Y</span>
                       Eliminar también el movimiento
                     </button>
                   </>
                 ) : (
-                  <button type="button" className="verb-button verb-danger" onClick={() => deleteLoan(loan, data.installments).then(onClose)}>
+                  <button type="button" className="verb-button verb-danger" onClick={() => void act(() => deleteLoan(loan, data.installments), onClose)}>
                     <span className="key-glyph">X</span>
                     Confirmar eliminar
                   </button>
@@ -161,7 +172,7 @@ function LoanDossier({
               </>
             ) : confirming === 'write_off' ? (
               <>
-                <button type="button" className="verb-button verb-primary" onClick={() => setLoanStatus(loan, 'written_off').then(() => setConfirming(null))}>
+                <button type="button" className="verb-button verb-primary" onClick={() => void act(() => setLoanStatus(loan, 'written_off'), () => setConfirming(null))}>
                   <span className="key-glyph">A</span>
                   Confirmar
                 </button>

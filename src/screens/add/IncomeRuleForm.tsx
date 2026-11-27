@@ -1,3 +1,4 @@
+import { saveErrorMessage } from '../../db/ledger'
 import { useState, type FormEvent } from 'react'
 import { AmountField, FieldError, FieldNote, FormActions, SelectField } from '../../components/fields'
 import { FooterHint } from '../../components/hud'
@@ -193,8 +194,8 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
     try {
       await applyIncomeRule({ source, incomeTxId: tx.uuid, reconcile: gap !== 0 ? { account, actual: actualValue } : null, moves })
       onDone()
-    } catch {
-      setError('No se pudo guardar. Intenta de nuevo.')
+    } catch (cause) {
+      setError(saveErrorMessage(cause))
       setSaving(false)
     }
   }

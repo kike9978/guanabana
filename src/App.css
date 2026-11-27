@@ -1471,3 +1471,17 @@ select.input option {
   min-height: 100dvh;
   color: var(--cyan);
 }
+
+/* Error strip: one heat line under the status strip, or in place of a screen that failed to render. */
+
+.error-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--heat);
+  border-radius: var(--radius);
+  color: var(--heat);
+  font-size: var(--text-label);
+}

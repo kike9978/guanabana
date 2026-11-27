@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { AmountField, ChoiceField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../../components/fields'
 import { selectable } from '../../db/accounts'
-import { deleteTransaction, saveTransaction } from '../../db/ledger'
+import { deleteTransaction, saveTransaction, saveErrorMessage } from '../../db/ledger'
 import { UNCATEGORIZED_KEY } from '../../db/seed'
 import type { AccountType, PaymentMethod, Place } from '../../db/types'
 import type { AddFormProps } from './formProps'
@@ -114,8 +114,8 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
         if (shortened === 'delete') await deleteTransaction(chosenPlan)
         else await saveTransaction(chosenPlan, { type: chosenPlan.type, date: chosenPlan.date, amount: shortened.amount, msi_months: shortened.months })
         onDone()
-      } catch {
-        setError('No se pudo guardar. Intenta de nuevo.')
+      } catch (cause) {
+        setError(saveErrorMessage(cause))
         setSaving(false)
       }
       return
@@ -159,8 +159,8 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
         msi_months: activeMethod === 'credit_card' && value > 0 && months > MSI_NONE ? months : null,
       }, buildLines)
       onDone()
-    } catch {
-      setError('No se pudo guardar. Intenta de nuevo.')
+    } catch (cause) {
+      setError(saveErrorMessage(cause))
       setSaving(false)
     }
   }

@@ -13,9 +13,11 @@ import {
 import { useRouter } from './app/router'
 import { AddSheet } from './components/AddSheet'
 import { CommandBar } from './components/CommandBar'
+import { ErrorNotice, StageErrorBoundary } from './components/ErrorNotice'
 import { LockGate } from './components/LockGate'
 import { StatusStrip } from './components/StatusStrip'
 import { useLocalDb } from './db/useLocalDb'
+import { MoneyDataProvider } from './db/useMoneyData'
 import { AddScreen } from './screens/AddScreen'
 import { Ahorro } from './screens/Ahorro'
 import { Ajustes } from './screens/Ajustes'
@@ -98,16 +100,21 @@ function App() {
 
   return (
     <LockGate>
-      <div className="shell">
-        <StatusStrip path={routePath(route)} db={db} />
-        <main className="stage">{renderStage()}</main>
-        <CommandBar
-          active={route.kind === 'tab' ? route.tab : null}
-          onSelect={(tab) => navigate({ kind: 'tab', tab })}
-          onAdd={() => setAddOpen(true)}
-        />
-        <AddSheet open={addOpen} onClose={() => setAddOpen(false)} onPick={(type) => openAdd(type)} />
-      </div>
+      <MoneyDataProvider>
+        <div className="shell">
+          <StatusStrip path={routePath(route)} db={db} />
+          <ErrorNotice />
+          <main className="stage">
+            <StageErrorBoundary resetKey={routePath(route).join('/')}>{renderStage()}</StageErrorBoundary>
+          </main>
+          <CommandBar
+            active={route.kind === 'tab' ? route.tab : null}
+            onSelect={(tab) => navigate({ kind: 'tab', tab })}
+            onAdd={() => setAddOpen(true)}
+          />
+          <AddSheet open={addOpen} onClose={() => setAddOpen(false)} onPick={(type) => openAdd(type)} />
+        </div>
+      </MoneyDataProvider>
     </LockGate>
   )
 }

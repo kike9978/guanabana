@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { AmountField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../../components/fields'
 import { ACCOUNT_TYPE_LABEL, selectable } from '../../db/accounts'
-import { saveTransaction } from '../../db/ledger'
+import { saveTransaction, saveErrorMessage } from '../../db/ledger'
 import { incomeRank, isRuleIncome, scheduledIncomeMatches } from '../../lib/incomeRules'
 import type { AddFormProps } from './formProps'
 import { isoToDate, todayIso } from '../../lib/dates'
@@ -84,8 +84,8 @@ export function IncomeForm({ data, onDone, onNext, onOpenAccounts, prefill, edit
       } else {
         onDone()
       }
-    } catch {
-      setError('No se pudo guardar. Intenta de nuevo.')
+    } catch (cause) {
+      setError(saveErrorMessage(cause))
       setSaving(false)
     }
   }

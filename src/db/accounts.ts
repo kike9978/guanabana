@@ -29,12 +29,21 @@ export async function saveOpeningBalance(amount: number, balanceDate: string): P
   const existing = findOpeningAccount(await getAll<Account>('accounts'))
 
   const record: Account = existing
-    ? { ...existing, current_balance: amount, balance_date: balanceDate, updated_at: new Date().toISOString() }
+    ? {
+        ...existing,
+        current_balance: amount,
+        // Editing the opening amount moves the baseline by the same gap, so the ledger check still holds.
+        opening_balance:
+          existing.opening_balance === undefined ? undefined : roundMoney(existing.opening_balance + amount - existing.current_balance),
+        balance_date: balanceDate,
+        updated_at: new Date().toISOString(),
+      }
     : newRecord<Account>({
         name: OPENING_ACCOUNT_NAME,
         type: 'unassigned',
         currency: 'MXN',
         current_balance: amount,
+        opening_balance: amount,
         balance_date: balanceDate,
       })
 
@@ -48,13 +57,14 @@ export async function createAccount(fields: { name: string; type: Exclude<Accoun
       type: fields.type,
       currency: 'MXN',
       current_balance: fields.balance,
+      opening_balance: fields.balance,
       balance_date: todayIso(),
     }),
   ])
 }
 
 export async function createCard(fields: Omit<CreditCard, 'uuid' | 'updated_at'>) {
-  await putMany('credit_cards', [newRecord<CreditCard>(fields)])
+  await putMany('credit_cards', [newRecord<CreditCard>({ ...fields, opening_balance: fields.current_balance })])
 }
 
 export function selectable<T extends { uuid: string; archived?: boolean }>(records: T[], keep?: (string | null | undefined)[]): T[] {

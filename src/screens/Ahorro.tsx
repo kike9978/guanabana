@@ -25,7 +25,7 @@ import {
   withdrawFromBucket,
 } from '../db/buckets'
 import type { Account, IncomeShare, SavingsBucket } from '../db/types'
-import { useMoneyData, type MoneyData } from '../db/useMoneyData'
+import { useMoneyData, useMoneySnapshot, type MoneyData } from '../db/useMoneyData'
 import {
   bucketBalance,
   bucketHistory,
@@ -80,7 +80,7 @@ function MoveForm({ bucket, data, direction, onDone }: { bucket: SavingsBucket; 
   const balance = bucketBalance(bucket, data.bucketMoves)
   const reserved = reservedBalance(bucket, data.bucketMoves)
   const liquid = isHeldInLiquid(bucket, data.accounts)
-  const available = moneySnapshot(data, new Date()).breakdown.total
+  const available = useMoneySnapshot().breakdown.total
   const value = parseAmount(amount)
   const adding = direction === 1
   const split = !adding && value !== null ? withdrawSplit(reserved, value) : null
@@ -333,7 +333,7 @@ function FijarInAccountForm({ bucket, home, data, onDone }: { bucket: SavingsBuc
   const gap = value === null ? 0 : roundMoney(value - balance)
   const { fromUnassigned, added } = fijarInAccountSplit(gap, unassigned)
   const unassignedAfter = roundMoney(unassigned - fromUnassigned - Math.min(0, gap))
-  const available = moneySnapshot(data, new Date()).breakdown.total
+  const available = useMoneySnapshot().breakdown.total
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -391,7 +391,7 @@ function DepositForm({ bucket, home, data, onDone }: { bucket: SavingsBucket; ho
   const value = parseAmount(amount)
   const moved = value ?? 0
   const balance = bucketBalance(bucket, data.bucketMoves)
-  const available = moneySnapshot(data, new Date()).breakdown.total
+  const available = useMoneySnapshot().breakdown.total
   const leavesLiquid = Boolean(from && !inPlace && isLiquid(from))
   const shown = value === null ? 'Se transfiere el monto' : `Se transfieren ${money(value)}`
 
@@ -461,7 +461,7 @@ function ReleaseForm({ bucket, home, data, onDone }: { bucket: SavingsBucket; ho
   const balance = bucketBalance(bucket, data.bucketMoves)
   const reserved = reservedBalance(bucket, data.bucketMoves)
   const unassigned = unassignedIn(home, data.buckets, data.bucketMoves)
-  const available = moneySnapshot(data, new Date()).breakdown.total
+  const available = useMoneySnapshot().breakdown.total
   const shown = value === null ? 'Se transfiere el monto' : `Se transfieren ${money(value)}`
 
   async function submit(event: FormEvent) {
@@ -513,7 +513,7 @@ function FijarForm({ bucket, data, onDone }: { bucket: SavingsBucket; data: Mone
   const [saving, setSaving] = useState(false)
   const value = parseAmount(total)
   const gap = value === null ? null : fijarGap(balance, reserved, value)
-  const available = moneySnapshot(data, new Date()).breakdown.total
+  const available = useMoneySnapshot().breakdown.total
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -556,7 +556,7 @@ function FijarForm({ bucket, data, onDone }: { bucket: SavingsBucket; data: Mone
 function RecognizeForm({ bucket, data, onDone }: { bucket: SavingsBucket; data: MoneyData; onDone: () => void }) {
   const opening = openingBalance(bucket.uuid, data.bucketMoves)
   const liquid = isHeldInLiquid(bucket, data.accounts)
-  const available = moneySnapshot(data, new Date()).breakdown.total
+  const available = useMoneySnapshot().breakdown.total
   const after = liquid ? roundMoney(available - opening) : available
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)

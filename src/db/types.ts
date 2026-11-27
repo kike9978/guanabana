@@ -10,6 +10,8 @@ export interface Account extends BaseRecord {
   type: AccountType
   currency: 'MXN'
   current_balance: number
+  /** What the account held before any movement. Lets the app check that `current_balance` still matches the ledger. */
+  opening_balance?: number
   balance_date: string
   archived?: boolean
 }
@@ -20,6 +22,8 @@ export interface CreditCard extends BaseRecord {
   name: string
   limit: number
   current_balance: number
+  /** Debt before any movement. Lets the app check that `current_balance` still matches the ledger. */
+  opening_balance?: number
   statement_day: number
   due_day: number
   payment_strategy: PaymentStrategy

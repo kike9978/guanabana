@@ -20,6 +20,9 @@ const LEDGER_STORES: StoreName[] = [
 
 export class LedgerBlockedError extends Error {}
 
+/** The movement was changed or removed elsewhere (another tab, a double tap) after the caller read it. */
+export class LedgerConflictError extends Error {}
+
 /** The full set of lines for the transaction being put, plus any items and places they introduce. */
 export interface LineWrite {
   lines: TransactionLine[]
@@ -39,30 +42,36 @@ interface LedgerChange {
   planItems?: PlanItem[]
 }
 
+/** Rows of `store` whose indexed `field` equals `value`. Reads run after the requests already queued, so they see them. */
+function byIndex<T>(tx: IDBTransaction, store: StoreName, field: string, value: string): Promise<T[]> {
+  return settle(tx.objectStore(store).index(field).getAll(value)) as Promise<T[]>
+}
+
+function countByIndex(tx: IDBTransaction, store: StoreName, field: string, value: string): Promise<number> {
+  return settle(tx.objectStore(store).index(field).count(value))
+}
+
 /** Replaces a transaction's lines, and drops items left with no line so price history keeps no ghost rows. */
 async function writeLines(tx: IDBTransaction, change: LedgerChange): Promise<void> {
   const replacing = change.remove && (!change.put || change.lines)
   if (!replacing && !change.lines) return
   const lineStore = tx.objectStore('transaction_lines')
-  const existing = await getAllIn<TransactionLine>(lineStore)
-  const dropped = replacing ? existing.filter((line) => line.transaction_id === change.remove!.uuid) : []
+  const dropped = replacing ? await byIndex<TransactionLine>(tx, 'transaction_lines', 'transaction_id', change.remove!.uuid) : []
   for (const line of dropped) lineStore.delete(line.uuid)
   for (const place of change.lines?.places ?? []) tx.objectStore('places').put(place)
   for (const item of change.lines?.items ?? []) tx.objectStore('items').put(item)
   for (const line of change.lines?.lines ?? []) lineStore.put(line)
 
-  const droppedIds = new Set(dropped.map((line) => line.uuid))
-  const inUse = new Set([...existing.filter((line) => !droppedIds.has(line.uuid)), ...(change.lines?.lines ?? [])].map((line) => line.item_id))
   for (const itemId of new Set(dropped.map((line) => line.item_id))) {
-    if (!inUse.has(itemId)) tx.objectStore('items').delete(itemId)
+    if ((await countByIndex(tx, 'transaction_lines', 'item_id', itemId)) === 0) tx.objectStore('items').delete(itemId)
   }
 }
 
 async function reverseLinkedMoves(tx: IDBTransaction, record: Transaction): Promise<void> {
   const store = tx.objectStore('bucket_moves')
-  const moves = await getAllIn<BucketMove>(store)
+  const moves = await byIndex<BucketMove>(tx, 'bucket_moves', 'tx_id', record.uuid)
   const date = todayIso()
-  for (const move of moves.filter((m) => m.tx_id === record.uuid)) {
+  for (const move of moves) {
     store.put(
       newRecord<BucketMove>({
         bucket_id: move.bucket_id,
@@ -77,24 +86,26 @@ async function reverseLinkedMoves(tx: IDBTransaction, record: Transaction): Prom
   }
 }
 
-function getAllIn<T>(store: IDBObjectStore): Promise<T[]> {
-  return settle(store.getAll()) as Promise<T[]>
-}
-
 async function restoreSchedule(tx: IDBTransaction, extra: Transaction, now: string): Promise<void> {
   const store = tx.objectStore('loan_installments')
-  const rows = await getAllIn<LoanInstallment>(store)
-  const created = new Set(rows.filter((row) => row.created_by === extra.uuid).map((row) => row.uuid))
-  if (created.size === 0 && !rows.some((row) => row.replaced_by === extra.uuid)) return
+  const created = await byIndex<LoanInstallment>(tx, 'loan_installments', 'created_by', extra.uuid)
+  const replaced = await byIndex<LoanInstallment>(tx, 'loan_installments', 'replaced_by', extra.uuid)
+  if (created.length === 0 && replaced.length === 0) return
 
-  const transactions = await getAllIn<Transaction>(tx.objectStore('transactions'))
-  if (transactions.some((record) => record.loan_installment_id && created.has(record.loan_installment_id))) {
-    throw new LedgerBlockedError('Installments created by this extra payment are already paid')
+  for (const row of created) {
+    if ((await countByIndex(tx, 'transactions', 'loan_installment_id', row.uuid)) > 0) {
+      throw new LedgerBlockedError('Installments created by this extra payment are already paid')
+    }
   }
-  for (const uuid of created) store.delete(uuid)
-  for (const row of rows.filter((row) => row.replaced_by === extra.uuid)) {
-    store.put({ ...row, status: 'scheduled', replaced_by: null, updated_at: now })
-  }
+  for (const row of created) store.delete(row.uuid)
+  for (const row of replaced) store.put({ ...row, status: 'scheduled', replaced_by: null, updated_at: now })
+}
+
+/** The movements that pay one loan: its installment payments and its abonos. */
+async function loanPayments(tx: IDBTransaction, loanId: string, installments: LoanInstallment[]): Promise<Transaction[]> {
+  const extras = await byIndex<Transaction>(tx, 'transactions', 'loan_extra_id', loanId)
+  const paid = await Promise.all(installments.map((row) => byIndex<Transaction>(tx, 'transactions', 'loan_installment_id', row.uuid)))
+  return [...extras, ...paid.flat()]
 }
 
 /** A payment that clears what is left marks the loan paid and drops it from the timeline. Undoing that payment reopens it. */
@@ -103,18 +114,18 @@ async function refreshPaidLoans(tx: IDBTransaction, change: LedgerChange, now: s
   const installmentIds = new Set(records.map((record) => record.loan_installment_id).filter((id): id is string => Boolean(id)))
   const loanIds = new Set(records.map((record) => record.loan_extra_id).filter((id): id is string => Boolean(id)))
   for (const row of change.installments ?? []) loanIds.add(row.loan_id)
-  if (installmentIds.size > 0) {
-    const rows = await getAllIn<LoanInstallment>(tx.objectStore('loan_installments'))
-    for (const row of rows) if (installmentIds.has(row.uuid)) loanIds.add(row.loan_id)
+  const installmentStore = tx.objectStore('loan_installments')
+  for (const id of installmentIds) {
+    const row = (await settle(installmentStore.get(id))) as LoanInstallment | undefined
+    if (row) loanIds.add(row.loan_id)
   }
 
   const store = tx.objectStore('loans')
-  const installments = loanIds.size > 0 ? await getAllIn<LoanInstallment>(tx.objectStore('loan_installments')) : []
-  const transactions = loanIds.size > 0 ? await getAllIn<Transaction>(tx.objectStore('transactions')) : []
   for (const loanId of loanIds) {
     const loan = (await settle(store.get(loanId))) as Loan | undefined
     if (!loan) continue
-    const remaining = summarizeLoan(loan, installments.filter((row) => row.loan_id === loanId), transactions).remaining
+    const installments = await byIndex<LoanInstallment>(tx, 'loan_installments', 'loan_id', loanId)
+    const remaining = summarizeLoan(loan, installments, await loanPayments(tx, loanId, installments)).remaining
     const status = loanStatusAfterPayment(loan.status, remaining)
     if (status !== loan.status) store.put({ ...loan, status, updated_at: now })
   }
@@ -135,14 +146,45 @@ function netEffects(change: LedgerChange): Map<string, { store: 'accounts' | 'cr
   return net
 }
 
-async function applyLedger(change: LedgerChange): Promise<void> {
-  const effects = netEffects(change)
+/** Field-by-field equality; `updated_at` alone can repeat within one millisecond. */
+function sameRecord(a: Transaction, b: Transaction): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof Transaction>
+  for (const key of keys) {
+    if (JSON.stringify(a[key] ?? null) !== JSON.stringify(b[key] ?? null)) return false
+  }
+  return true
+}
+
+/**
+ * Swaps the caller's copy of the row being replaced for the one actually stored, so balances reverse what was
+ * really applied. A row already gone makes a delete a no-op; a row changed since the caller read it blocks an edit.
+ */
+async function resolveRemoved(tx: IDBTransaction, change: LedgerChange): Promise<LedgerChange | null> {
+  if (!change.remove) return change
+  const stored = (await settle(tx.objectStore('transactions').get(change.remove.uuid))) as Transaction | undefined
+  const editing = change.put?.uuid === change.remove.uuid
+  if (!stored) {
+    if (editing) throw new LedgerConflictError('The movement no longer exists')
+    return change.put || change.putMany?.length || change.dropLoan || change.loan ? { ...change, remove: undefined } : null
+  }
+  if (editing && !sameRecord(stored, change.remove)) throw new LedgerConflictError('The movement changed since it was opened')
+  return { ...change, remove: stored }
+}
+
+async function applyLedger(requested: LedgerChange): Promise<void> {
   const db = await openDb()
   const tx = db.transaction(LEDGER_STORES, 'readwrite')
   const done = complete(tx)
   const now = new Date().toISOString()
 
   try {
+    const change = await resolveRemoved(tx, requested)
+    if (!change) {
+      tx.abort()
+      await done.catch(() => undefined)
+      return
+    }
+    const effects = netEffects(change)
     for (const effect of effects.values()) {
       const delta = roundMoney(effect.delta)
       if (delta === 0) continue
@@ -169,7 +211,11 @@ async function applyLedger(change: LedgerChange): Promise<void> {
     await writeLines(tx, change)
     await refreshPaidLoans(tx, change, now)
   } catch (error) {
-    tx.abort()
+    try {
+      tx.abort()
+    } catch {
+      // Already aborted by the failing request.
+    }
     await done.catch(() => undefined)
     throw error
   }
@@ -248,4 +294,11 @@ export function recordWithBucketMoves(record: Transaction, bucketMoves: BucketMo
 /** A wish bought: its expense, any transfers out of Ahorro apartados, the draws, and the wish's link, in one write. */
 export function recordPlanPurchase(records: Transaction[], bucketMoves: BucketMove[], item: PlanItem): Promise<void> {
   return applyLedger({ putMany: records, bucketMoves, planItems: [item] })
+}
+
+/** Copy for a failed save. A conflict means the form is out of date, so retrying it would fail the same way. */
+export function saveErrorMessage(cause: unknown): string {
+  return cause instanceof LedgerConflictError
+    ? 'Este movimiento cambió o se eliminó en otra ventana. Vuelve a abrirlo para editarlo.'
+    : 'No se pudo guardar. Intenta de nuevo.'
 }

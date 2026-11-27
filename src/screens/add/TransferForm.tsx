@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { AmountField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../../components/fields'
 import { ACCOUNT_TYPE_LABEL, isLiquid, selectable } from '../../db/accounts'
 import { transferWithBuckets } from '../../db/buckets'
-import { saveTransaction } from '../../db/ledger'
+import { saveTransaction, saveErrorMessage } from '../../db/ledger'
 import type { Account } from '../../db/types'
 import type { MoneyData } from '../../db/useMoneyData'
 import { bucketsInAccount, unassignedIn, type HeldBucket } from '../../lib/buckets'
@@ -91,8 +91,8 @@ export function TransferForm({ data, onDone, onOpenAccounts, prefill, editing }:
         await saveTransaction(editing, { type: 'transfer', amount: value, date, account_id: activeFrom, to_account_id: activeTo, notes: notes.trim() })
       }
       onDone()
-    } catch {
-      setError('No se pudo guardar. Intenta de nuevo.')
+    } catch (cause) {
+      setError(saveErrorMessage(cause))
       setSaving(false)
     }
   }

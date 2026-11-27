@@ -19,4 +19,21 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // Type-aware rules for app code. Tests sit outside tsconfig.app.json, so they keep the plain rules above.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.ts'],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      // A database write nobody awaits or catches fails silently; money data must never do that.
+      '@typescript-eslint/no-floating-promises': 'error',
+      // Async submit/click handlers catch their own errors; anything that slips through reaches the shell's error strip.
+      '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: { attributes: false } }],
+    },
+  },
 ])

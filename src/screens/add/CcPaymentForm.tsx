@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { AmountField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../../components/fields'
 import { isLiquid, selectable } from '../../db/accounts'
 import { fundFromBucket } from '../../db/buckets'
-import { saveTransaction } from '../../db/ledger'
+import { saveTransaction, saveErrorMessage } from '../../db/ledger'
 import { releaseCardDraw } from '../../db/plan'
 import type { PlanItem } from '../../db/types'
 import { useRecords } from '../../db/useRecords'
@@ -114,8 +114,8 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
         payment_method: account?.type === 'cash' ? 'cash' : 'bank',
       })
       onDone()
-    } catch {
-      setError('No se pudo guardar. Intenta de nuevo.')
+    } catch (cause) {
+      setError(saveErrorMessage(cause))
       setSaving(false)
     }
   }

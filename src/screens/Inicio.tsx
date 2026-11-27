@@ -8,7 +8,7 @@ import { findOpeningAccount, isLiquid } from '../db/accounts'
 import { FieldError } from '../components/fields'
 import { updateSettings } from '../db/buckets'
 import type { Account } from '../db/types'
-import { useMoneyData, type MoneyData } from '../db/useMoneyData'
+import { useMoneyData, useMoneySnapshot, type MoneyData } from '../db/useMoneyData'
 import { bucketBalance } from '../lib/buckets'
 import { daysBetween, isoToDate, todayIso } from '../lib/dates'
 import { pendingRuleIncomes, RULE_LABEL, type PendingRule } from '../lib/incomeRules'
@@ -18,7 +18,6 @@ import { formatAmount, formatDate, formatMoney } from '../lib/format'
 import { outstanding } from '../lib/loans'
 import { roundMoney } from '../lib/money'
 import { realAvailableTone } from '../lib/realAvailable'
-import { moneySnapshot } from '../lib/snapshot'
 import { nextPayments, paymentLabel } from '../lib/statement'
 import { adjustedNote, adjustLabel, canAdjust, timeline, type TimelineEvent } from '../lib/timeline'
 
@@ -152,7 +151,7 @@ export function Inicio({
   const cards = data.cards.filter((c) => !c.archived || c.current_balance !== 0)
   const now = new Date()
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const { cycle, commitments, breakdown } = moneySnapshot(data, now)
+  const { cycle, commitments, breakdown } = useMoneySnapshot()
   const opening = findOpeningAccount(accounts)
   const hasMoneyData = accounts.length > 0 || cards.length > 0
   const hasLiquidAccounts = accounts.some((a) => a.type === 'checking' || a.type === 'cash')

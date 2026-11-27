@@ -1,6 +1,7 @@
 import { DISBURSEMENT_KEY, UNCATEGORIZED_KEY } from '../lib/categories'
 import { ensurePersistence } from './backup'
-import { count, getAll, newRecord, putMany } from './db'
+import { complete, count, newRecord, notifyChange, openDb, settle } from './db'
+import { runDataMigrations, SETTINGS_ID } from './migrations'
 import { migrateScenarios } from './plan'
 import type { BucketRule, Category, CategoryKind, SavingsBucket, Settings } from './types'
 
@@ -32,41 +33,51 @@ const BUCKET_SEEDS: Array<[rule: BucketRule, name: string]> = [
   ['travel', 'Viajes'],
 ]
 
-async function seedDefaults(): Promise<void> {
-  const categories = await getAll<Category>('categories')
+/**
+ * Adds missing default categories, buckets, and settings in one transaction. IndexedDB runs overlapping read-write
+ * transactions one at a time, so two tabs opening together can't both see "missing" and seed twice.
+ */
+export async function seedDefaults(): Promise<void> {
+  const db = await openDb()
+  const tx = db.transaction(['categories', 'savings_buckets', 'settings'], 'readwrite')
+  const done = complete(tx)
+  const categoryStore = tx.objectStore('categories')
+  const bucketStore = tx.objectStore('savings_buckets')
+  const settingsStore = tx.objectStore('settings')
+  const [categories, buckets, settingsCount] = await Promise.all([
+    settle(categoryStore.getAll()) as Promise<Category[]>,
+    settle(bucketStore.getAll()) as Promise<SavingsBucket[]>,
+    settle(settingsStore.count()),
+  ])
+
   const existing = new Set(categories.map((category) => category.key))
-  const missing = CATEGORY_SEEDS.filter(([key]) => !existing.has(key))
-  if (missing.length > 0) {
-    await putMany(
-      'categories',
-      missing.map(([key, name, kind]) => newRecord<Category>({ key, name, kind })),
-    )
+  for (const [key, name, kind] of CATEGORY_SEEDS.filter(([key]) => !existing.has(key))) {
+    categoryStore.put(newRecord<Category>({ key, name, kind }))
   }
-  const renamed = categories.flatMap((category) => {
+  for (const category of categories) {
     const previous = RENAMED_SEEDS.find(([key, name]) => key === category.key && name === category.name)
     const next = previous && CATEGORY_SEEDS.find(([key]) => key === previous[0])
-    return next ? [{ ...category, name: next[1], updated_at: new Date().toISOString() }] : []
-  })
-  if (renamed.length > 0) await putMany('categories', renamed)
-
-  const buckets = new Set<string>((await getAll<SavingsBucket>('savings_buckets')).map((bucket) => bucket.rule_type))
-  const missingBuckets = BUCKET_SEEDS.filter(([rule]) => !buckets.has(rule))
-  if (missingBuckets.length > 0) {
-    await putMany(
-      'savings_buckets',
-      missingBuckets.map(([rule_type, name]) => newRecord<SavingsBucket>({ rule_type, name, target: null, account_id: null })),
-    )
+    if (next) categoryStore.put({ ...category, name: next[1], updated_at: new Date().toISOString() })
   }
 
-  if ((await count('settings')) === 0) {
-    await putMany('settings', [
-      newRecord<Settings>({
+  const rules = new Set<string>(buckets.map((bucket) => bucket.rule_type))
+  for (const [rule_type, name] of BUCKET_SEEDS.filter(([rule]) => !rules.has(rule))) {
+    bucketStore.put(newRecord<SavingsBucket>({ rule_type, name, target: null, account_id: null }))
+  }
+
+  if (settingsCount === 0) {
+    settingsStore.put({
+      ...newRecord<Settings>({
         buffer_mxn: 0,
         first_income_rule: { target_bucket: 'emergency' },
         second_income_rule: { retirement_pct: 0.2, travel_mxn: 5000 },
       }),
-    ])
+      uuid: SETTINGS_ID,
+    })
   }
+
+  await done
+  for (const store of ['categories', 'savings_buckets', 'settings'] as const) notifyChange(store)
 }
 
 export interface DbSummary {
@@ -77,6 +88,7 @@ let ready: Promise<DbSummary> | null = null
 
 export function initDb(): Promise<DbSummary> {
   ready ??= (async () => {
+    await runDataMigrations()
     await seedDefaults()
     await migrateScenarios()
     void ensurePersistence().catch(() => undefined)

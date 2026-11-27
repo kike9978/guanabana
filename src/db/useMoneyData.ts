@@ -1,3 +1,7 @@
+import { createContext, createElement, useContext, useMemo, type ReactNode } from 'react'
+import { dateToIso, isoToDate } from '../lib/dates'
+import { moneySnapshot, type MoneySnapshot } from '../lib/snapshot'
+import { useClock } from '../lib/useClock'
 import { UNCATEGORIZED_KEY } from './seed'
 import type {
   Account,
@@ -43,7 +47,7 @@ export interface MoneyData {
   places: Place[]
 }
 
-export function useMoneyData(): MoneyData {
+function useLoadMoneyData(): MoneyData {
   const accounts = useRecords<Account>('accounts')
   const cards = useRecords<CreditCard>('credit_cards')
   const categories = useRecords<Category>('categories')
@@ -60,26 +64,78 @@ export function useMoneyData(): MoneyData {
   const items = useRecords<Item>('items')
   const places = useRecords<Place>('places')
 
-  return {
-    loaded: [accounts, cards, categories, transactions, recurring, overrides, loans, installments, buckets, bucketMoves, budgets, settings, lines, items, places].every(
-      (rows) => rows !== null,
-    ),
-    lines: lines ?? [],
-    items: [...(items ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'es')),
-    places: [...(places ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'es')),
-    accounts: accounts ?? [],
-    cards: cards ?? [],
-    categories: [...(categories ?? [])].sort(
-      (a, b) => Number(a.key === UNCATEGORIZED_KEY) - Number(b.key === UNCATEGORIZED_KEY) || a.name.localeCompare(b.name, 'es'),
-    ),
-    transactions: transactions ?? [],
-    recurring: recurring ?? [],
-    overrides: overrides ?? [],
-    loans: loans ?? [],
-    installments: installments ?? [],
-    buckets: [...(buckets ?? [])].sort(compareBuckets),
-    bucketMoves: bucketMoves ?? [],
-    budgets: budgets ?? [],
-    settings: settings?.[0],
-  }
+  // Each sorted list only changes when its own store does, so screens can memoize on them.
+  const sortedItems = useMemo(() => [...(items ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'es')), [items])
+  const sortedPlaces = useMemo(() => [...(places ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'es')), [places])
+  const sortedCategories = useMemo(
+    () =>
+      [...(categories ?? [])].sort(
+        (a, b) => Number(a.key === UNCATEGORIZED_KEY) - Number(b.key === UNCATEGORIZED_KEY) || a.name.localeCompare(b.name, 'es'),
+      ),
+    [categories],
+  )
+  const sortedBuckets = useMemo(() => [...(buckets ?? [])].sort(compareBuckets), [buckets])
+
+  return useMemo(
+    () => ({
+      loaded: [accounts, cards, categories, transactions, recurring, overrides, loans, installments, buckets, bucketMoves, budgets, settings, lines, items, places].every(
+        (rows) => rows !== null,
+      ),
+      lines: lines ?? EMPTY,
+      items: sortedItems,
+      places: sortedPlaces,
+      accounts: accounts ?? EMPTY,
+      cards: cards ?? EMPTY,
+      categories: sortedCategories,
+      transactions: transactions ?? EMPTY,
+      recurring: recurring ?? EMPTY,
+      overrides: overrides ?? EMPTY,
+      loans: loans ?? EMPTY,
+      installments: installments ?? EMPTY,
+      buckets: sortedBuckets,
+      bucketMoves: bucketMoves ?? EMPTY,
+      budgets: budgets ?? EMPTY,
+      settings: settings?.[0],
+    }),
+    [accounts, cards, categories, transactions, recurring, overrides, loans, installments, buckets, bucketMoves, budgets, settings, lines, items, places, sortedItems, sortedPlaces, sortedCategories, sortedBuckets],
+  )
+}
+
+/** Shared empty list while a store loads, so the reference stays stable. Never mutated. */
+const EMPTY: never[] = []
+
+interface MoneyContextValue {
+  data: MoneyData
+  snapshot: MoneySnapshot
+}
+
+const MoneyContext = createContext<MoneyContextValue | null>(null)
+
+const MINUTE = 60_000
+
+/**
+ * Loads every store once for the whole app, instead of once per screen. The value also changes when the day does,
+ * so screens that read today's date redraw after midnight without a reload.
+ */
+export function MoneyDataProvider({ children }: { children: ReactNode }) {
+  const data = useLoadMoneyData()
+  const day = dateToIso(useClock(MINUTE))
+  const snapshot = useMemo(() => moneySnapshot(data, isoToDate(day)), [data, day])
+  const value = useMemo(() => ({ data, snapshot }), [data, snapshot])
+  return createElement(MoneyContext.Provider, { value }, children)
+}
+
+function useMoneyContext(): MoneyContextValue {
+  const value = useContext(MoneyContext)
+  if (!value) throw new Error('useMoneyData needs <MoneyDataProvider>')
+  return value
+}
+
+export function useMoneyData(): MoneyData {
+  return useMoneyContext().data
+}
+
+/** Today's Disponible real, cycle, and commitments, computed once per data change or day. */
+export function useMoneySnapshot(): MoneySnapshot {
+  return useMoneyContext().snapshot
 }

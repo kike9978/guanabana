@@ -16,7 +16,7 @@ export function TextField({
   label: string
   value: string
   onChange: (value: string) => void
-  type?: 'text' | 'date'
+  type?: 'text' | 'date' | 'password'
   inputMode?: HTMLAttributes<HTMLInputElement>['inputMode']
   placeholder?: string
   invalid?: boolean

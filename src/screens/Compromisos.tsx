@@ -1,3 +1,4 @@
+import { reportError, SAVE_FAILED } from '../app/errors'
 import { useState, type FormEvent } from 'react'
 import { useScrollIntoView } from '../components/mobile'
 import { AmountField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../components/fields'
@@ -326,7 +327,7 @@ function RecurringPanel({ kind, data }: { kind: Kind; data: MoneyData }) {
                 <td className="row-actions">
                   {confirming === item.uuid ? (
                     <span className="panel-verbs">
-                      <button type="button" className="panel-verb text-heat" onClick={() => deleteRecurring(item, data.overrides)}>
+                      <button type="button" className="panel-verb text-heat" onClick={() => void deleteRecurring(item, data.overrides).catch(() => reportError(SAVE_FAILED))}>
                         Confirmar
                       </button>
                       <button type="button" className="panel-verb" onClick={() => setConfirming(null)}>
