@@ -17,6 +17,9 @@ const ADD_SLUG: Record<AddType, string> = {
   cc_payment: 'pago-tdc',
   savings_rule: 'regla-ahorro',
   loan: 'prestamo',
+  refund: 'reembolso',
+  recurring: 'pago-fijo',
+  bucket: 'apartado',
 }
 
 function fromSlug<K extends string>(slugs: Record<K, string>, slug: string | undefined): K | undefined {

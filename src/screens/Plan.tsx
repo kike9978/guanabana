@@ -11,6 +11,7 @@ import { formatAmount, formatDate } from '../lib/format'
 import { isBought, projectPlan, sortItems } from '../lib/plan'
 import { habitualDailySpend, INCOME_SCENARIOS, type IncomeScenarioId } from '../lib/projection'
 import { BucketsPanel } from './plan/BucketsPanel'
+import { QuickCheck } from './plan/QuickCheck'
 import { ItemDossier } from './plan/ItemDossier'
 import { ItemForm } from './plan/ItemForm'
 import { StatusCell } from './plan/parts'
@@ -39,6 +40,7 @@ export function Plan({ data, header }: { data: MoneyData; header: ReactNode }) {
     result: projectPlan(data, today, { items, contributions, includeRules, incomeFactor: incomeFactor * s.factor, extraExpenses: extra, dailySpend }),
   }))
   const chosen = results.find((r) => r.id === scenario)!.result
+  const chosenFactor = results.find((r) => r.id === scenario)!.factor
   const byId = new Map(chosen.items.map((r) => [r.item.uuid, r]))
   const sorted = sortItems(items)
   const open = sorted.filter((item) => item.status === 'planned' && !isBought(item, data.transactions))
@@ -101,6 +103,16 @@ export function Plan({ data, header }: { data: MoneyData; header: ReactNode }) {
     <div className="stage-grid">
       <div className="stage-main">
         {header}
+        <QuickCheck
+          data={data}
+          items={items}
+          contributions={contributions}
+          assumptions={{ incomeFactor: incomeFactor * chosenFactor, extraExpenses: extra, dailySpend, includeRules }}
+          onAdded={(uuid) => {
+            setSelected(uuid)
+            setEditing(false)
+          }}
+        />
         <Panel title="Punto más bajo con tu plan">
           <p className={`hero-figure tone-${tone}`}>
             {formatAmount(chosen.lowest.available)}

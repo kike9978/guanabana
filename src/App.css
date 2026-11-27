@@ -331,6 +331,20 @@
   gap: var(--space-2);
 }
 
+.verdict {
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: 20px;
+  color: var(--cyan-bright);
+}
+
+.verdict.tone-tight {
+  color: var(--amber);
+}
+
+.verdict.tone-shortfall {
+  color: var(--heat);
+}
+
 .hero-figure.tone-tight {
   color: var(--amber);
 }
@@ -1503,6 +1517,20 @@ select.input option {
   width: 100%;
   padding: var(--space-2) var(--space-3);
   text-align: left;
+}
+
+.sheet-group {
+  margin: var(--space-3) var(--space-3) var(--space-1);
+  font-size: var(--text-label);
+  font-weight: 400;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--cyan);
+}
+
+.sheet-group .dim {
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 .sheet-item .dim {

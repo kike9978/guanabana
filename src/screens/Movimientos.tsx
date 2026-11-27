@@ -16,6 +16,7 @@ import { isMsi } from '../lib/msi'
 import { inRange, rangeLabel, spendMethod, type ExpenseFocus, type StatsWindow } from '../lib/stats'
 import { Estadisticas } from './Estadisticas'
 import { Precios } from './Precios'
+import { Presupuesto } from './Presupuesto'
 
 type MethodFilter = 'all' | 'bank' | 'cash' | 'credit_card'
 
@@ -255,6 +256,7 @@ export function Movimientos({ onEdit }: { onEdit: (tx: EditableTransaction) => v
   }
 
   if (data.loaded && view === 'prices') return <Precios header={header} data={data} />
+  if (data.loaded && view === 'budget') return <Presupuesto header={header} data={data} />
 
   if (data.loaded && view === 'stats') {
     return <Estadisticas header={header} data={data} span={span} onSpan={setSpan} onFocus={(next) => { setFocus(next); setView('list') }} />

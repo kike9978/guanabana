@@ -262,18 +262,6 @@ export function Inicio({
             <span className="key-glyph">I</span>
             Ingreso
           </button>
-          <button type="button" className="verb-button" onClick={() => onOpenScreen('accounts')}>
-            <span className="key-glyph">C</span>
-            Cuentas
-          </button>
-          <button type="button" className="verb-button" onClick={() => onOpenScreen('commitments')}>
-            <span className="key-glyph">F</span>
-            Pagos fijos
-          </button>
-          <button type="button" className="verb-button" onClick={() => onOpenScreen('loans')}>
-            <span className="key-glyph">L</span>
-            Préstamos
-          </button>
         </div>
         {showOpening && <OpeningBalancePanel key={opening?.updated_at ?? 'new'} opening={opening} />}
         {backupDue && data.transactions.length > 0 && (

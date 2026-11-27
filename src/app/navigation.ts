@@ -10,32 +10,37 @@ export const TABS = [
 
 export type TabId = (typeof TABS)[number]['id']
 
+/**
+ * Every form the add route can open. `group` places it in the Agregar sheet: Registrar is money that already moved,
+ * Crear is something that drives the future. The savings rule has no group: it opens from an income, never the sheet.
+ */
 export const ADD_TYPES = [
-  { id: 'expense', label: 'Gasto', key: 'G' },
-  { id: 'income', label: 'Ingreso', key: 'I' },
-  { id: 'transfer', label: 'Transferencia', key: 'T' },
-  { id: 'cc_payment', label: 'Pago TDC', key: 'P' },
-  { id: 'savings_rule', label: 'Regla de ahorro', key: 'R' },
-  { id: 'loan', label: 'Préstamo', key: 'L' },
+  { id: 'expense', label: 'Gasto', key: 'G', group: 'record' },
+  { id: 'income', label: 'Ingreso', key: 'I', group: 'record' },
+  { id: 'transfer', label: 'Transferencia', key: 'T', group: 'record' },
+  { id: 'cc_payment', label: 'Pago TDC', key: 'P', group: 'record' },
+  { id: 'refund', label: 'Reembolso', key: 'E', group: 'record' },
+  { id: 'recurring', label: 'Pago fijo', key: 'F', group: 'create' },
+  { id: 'loan', label: 'Préstamo', key: 'L', group: 'create' },
+  { id: 'bucket', label: 'Apartado', key: 'A', group: 'create' },
+  { id: 'savings_rule', label: 'Regla de ahorro', key: 'R', group: null },
 ] as const
 
 export type AddType = (typeof ADD_TYPES)[number]['id']
 
+export const ADD_GROUPS = [
+  { id: 'record', title: 'Registrar', hint: 'Dinero que ya se movió.' },
+  { id: 'create', title: 'Crear', hint: 'Lo que viene: pagos que se repiten, préstamos y apartados.' },
+] as const
+
 export const MOVEMENT_VIEWS = [
   { id: 'list', label: 'Lista' },
   { id: 'stats', label: 'Estadísticas' },
+  { id: 'budget', label: 'Presupuesto' },
   { id: 'prices', label: 'Precios' },
 ] as const
 
 export type MovementView = (typeof MOVEMENT_VIEWS)[number]['id']
-
-export const PROJECTION_VIEWS = [
-  { id: 'buy', label: '¿Puedo comprarlo?' },
-  { id: 'plan', label: 'Plan' },
-  { id: 'budget', label: 'Presupuesto' },
-] as const
-
-export type ProjectionView = (typeof PROJECTION_VIEWS)[number]['id']
 
 export interface AddPrefill {
   amount?: number

@@ -43,8 +43,13 @@ const METHOD_FOR_ACCOUNT: Record<AccountType, PaymentMethod | null> = {
   savings: null,
 }
 
-export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: AddFormProps) {
-  const [amount, setAmount] = useState(prefill?.amount !== undefined ? moneyInput(prefill.amount) : '')
+/**
+ * Gasto, or with `refund` a Reembolso: the user types a positive amount and it is saved as a negative expense, which
+ * lowers card debt or returns money to the account without counting as income. Editing a refund opens in this mode.
+ */
+export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing, refundMode = false }: AddFormProps & { refundMode?: boolean }) {
+  const isRefund = refundMode || (editing !== undefined && editing.amount < 0)
+  const [amount, setAmount] = useState(prefill?.amount !== undefined ? moneyInput(isRefund ? Math.abs(prefill.amount) : prefill.amount) : '')
   const [method, setMethod] = useState<PaymentMethod | null>(null)
   const [sourceId, setSourceId] = useState<string | null>(prefill?.cc_id ?? prefill?.account_id ?? null)
   const [categoryId, setCategoryId] = useState<string | null>(prefill?.category_id ?? null)
@@ -89,7 +94,8 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
   const fallbackCategory = data.categories.find((c) => c.key === UNCATEGORIZED_KEY)?.uuid ?? null
   const activeCategory = pickValid(categoryId ?? prefillCategory ?? fallbackCategory, categoryOptions)
 
-  const parsedAmount = parseMoney(amount)
+  const typedAmount = parseMoney(amount)
+  const parsedAmount = typedAmount === null ? null : isRefund ? -Math.abs(typedAmount) : typedAmount
 
   // A bill typed by hand can settle its scheduled occurrence, so it is not reserved and spent twice. Never preselected.
   const fixedLink = Boolean(prefill?.loan_installment_id || (prefill?.recurring_id && !editing) || editing?.loan_id || editing?.plan_item_id)
@@ -142,8 +148,9 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (date > todayIso()) return setError(FUTURE_DATE)
-    const value = parseMoney(amount)
-    if (value === null || value === 0) return setError('Escribe un monto distinto de cero.')
+    const value = parsedAmount
+    if (value === null || value === 0) return setError('Escribe un monto mayor a cero.')
+    if (!isRefund && value < 0) return setError('Escribe un monto mayor a cero. Si te devolvieron dinero, usa Agregar → Reembolso.')
     if (!activeMethod || !activeSource) return setError('Elige con qué pagaste.')
     if (msiPlansOnCard.length > 0 && shortenChoice === '') return setError('Elige si este reembolso acorta un plan a meses.')
     if (chosenPlan && shortened) {
@@ -223,7 +230,7 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
 
   return (
     <form className="form" onSubmit={submit} noValidate>
-      <AmountField label="Monto (MXN)" value={amount} onChange={(v) => { setAmount(v); setError(null); setShortenChoice('') }} invalid={error !== null} autoFocus />
+      <AmountField label={isRefund ? 'Monto devuelto (MXN)' : 'Monto (MXN)'} value={amount} onChange={(v) => { setAmount(v); setError(null); setShortenChoice('') }} invalid={error !== null} autoFocus />
       {activeMethod && (
         <ChoiceField label="Método" value={activeMethod} onChange={setMethod} options={methodOptions} />
       )}
@@ -296,7 +303,7 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
       ) : prefill?.recurring_id || prefill?.loan_installment_id ? (
         <FieldNote>Este pago ya estaba apartado. Al guardarlo, tu Disponible real no cambia.</FieldNote>
       ) : (
-        <FieldNote>Un monto negativo se registra como reembolso.</FieldNote>
+        isRefund && <FieldNote>Con tarjeta baja la deuda; en banco o efectivo regresa a la cuenta. Resta del gasto de su categoría y no cuenta como ingreso.</FieldNote>
       )}
       {msiPlansOnCard.length > 0 && (
         <>
@@ -323,7 +330,7 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing }: 
         </>
       )}
       {error && <FieldError>{error}</FieldError>}
-      <FormActions submitLabel={editing ? 'Guardar cambios' : 'Guardar gasto'} saving={saving} onCancel={onDone} />
+      <FormActions submitLabel={editing ? 'Guardar cambios' : isRefund ? 'Guardar reembolso' : 'Guardar gasto'} saving={saving} onCancel={onDone} />
     </form>
   )
 }

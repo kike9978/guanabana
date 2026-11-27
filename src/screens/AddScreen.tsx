@@ -11,6 +11,8 @@ import { IncomeForm } from './add/IncomeForm'
 import { IncomeRuleForm } from './add/IncomeRuleForm'
 import { TransferForm } from './add/TransferForm'
 import { LoanForm } from './loans/LoanForm'
+import { BucketForm } from './ahorro/BucketForm'
+import { RecurringForm } from './Compromisos'
 
 export function AddScreen({
   type,
@@ -29,7 +31,7 @@ export function AddScreen({
 }) {
   const data = useMoneyData()
   const [bridge, setBridge] = useState(false)
-  const label = addLabel(type)
+  const label = type === 'expense' && editing && editing.amount < 0 ? 'Reembolso' : addLabel(type)
   const formProps = { data, onDone, onNext, onOpenAccounts, prefill, editing }
   const title = editing ? `Editar ${label.toLowerCase()}` : prefill?.notes ? `${label} · ${prefill.notes}` : label
 
@@ -48,6 +50,9 @@ export function AddScreen({
               {type === 'cc_payment' && <CcPaymentForm {...formProps} />}
               {type === 'savings_rule' && <IncomeRuleForm {...formProps} />}
               {type === 'loan' && <LoanForm data={data} onDone={onDone} />}
+              {type === 'refund' && <ExpenseForm {...formProps} refundMode />}
+              {type === 'recurring' && <RecurringForm kind="bill" data={data} onDone={onDone} />}
+              {type === 'bucket' && <BucketForm data={data} onDone={onDone} onCreated={onDone} />}
             </>
           )}
         </Panel>

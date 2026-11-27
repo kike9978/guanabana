@@ -60,7 +60,7 @@ function unrecordedBefore(item: RecurringItem, transactions: Transaction[], from
     .filter((occurrence) => occurrence >= item.start_date && !recorded.has(occurrence))
 }
 
-function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: MoneyData; item?: RecurringItem; onDone: () => void }) {
+export function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: MoneyData; item?: RecurringItem; onDone: () => void }) {
   const today = new Date()
   const todayKey = todayIso()
   const itemKey = item ? repeatKey(item) : null

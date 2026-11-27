@@ -58,10 +58,11 @@ Phone is the primary surface. Wide screens keep the dossier as a right column; n
 
 1. **Status strip** — back (‹, on any form or setup screen) · `GUANABANA` · section path (ancestors are tappable) · thin meter (days until next income) · clock · ≡ menu (Cuentas y tarjetas, Pagos fijos, Préstamos, Ajustes y respaldo).
 2. **Stage** — the active pattern (roster, grade cards, or dossier).
-3. **Command bar** — five tabs as glyphs plus a short label: Inicio, Tiempo, Movimientos, Ahorro, Planear (id `proyeccion`). Active tab is brighter cyan with a 1px underline; on a form or setup screen the tab it was opened from stays lit, quieter. Key glyphs (A, B, X…) only show where there is a hover-capable pointer. Movimientos switches view (Lista, Estadísticas, Precios). That is a display change, not a sixth tab.
-4. **Add** — a command-bar verb (`+`), not a shadowed floating button. Choices: Gasto, Ingreso, Transferencia, Pago TDC, Regla de ahorro.
-5. **Sparkle** — AI Bridge, only on data-entry surfaces.
-6. **Share** — on a scenario, a transaction, a bucket, a month, and Settings.
+3. **Command bar** — five tabs as glyphs plus a short label: Inicio, Tiempo, Movimientos, Ahorro, Planear (id `proyeccion`). Active tab is brighter cyan with a 1px underline; on a form or setup screen the tab it was opened from stays lit, quieter. Key glyphs (A, B, X…) only show where there is a hover-capable pointer. Movimientos switches view (Lista, Estadísticas, Presupuesto, Precios): everything about money that already moved. Planear is everything ahead: **¿Puedo comprarlo?** at the top, then the wish list and its assumptions. Those are display changes, not more tabs.
+4. **Add** — a command-bar verb (`+`), not a shadowed floating button. Two groups: **Registrar** (money that moved: Gasto, Ingreso, Transferencia, Pago TDC, Reembolso) and **Crear** (something that will drive the future: Pago fijo, Préstamo, Apartado). The savings rule is not here: it is offered after saving a main income, on Inicio, and in Ahorro.
+5. **Inicio verbs** — only Gasto and Ingreso. Setup screens are reached from the ≡ menu and the account chips.
+6. **Sparkle** — AI Bridge, only on data-entry surfaces.
+7. **Share** — on a scenario, a transaction, a bucket, a month, and Settings.
 
 ### Tokens
 
@@ -532,7 +533,7 @@ Apartar reserves pesos that already sit in Banco, Efectivo, or Saldo sin origen,
 
 ### Plan — lista de deseos
 
-“¿Qué compro, cuándo y con qué?” Several planned purchases, each switched on or off, paid from Disponible real, a card, or apartados, next to the projected balance of every apartado. **Plan** is a third view on Proyección (¿Puedo comprarlo? · Plan · Presupuesto). A wish is an event that has not happened; a draw is a planned bucket move; only **Ya lo compré** touches accounts. In the UI the forward layer is “proyectado” or “planeado”, never “virtual”, which already means money reserved in liquid.
+“¿Qué compro, cuándo y con qué?” Several planned purchases, each switched on or off, paid from Disponible real, a card, or apartados, next to the projected balance of every apartado. **Plan** is the Planear tab, with **¿Puedo comprarlo?** as its first panel (Presupuesto moved to Movimientos). A wish is an event that has not happened; a draw is a planned bucket move; only **Ya lo compré** touches accounts. In the UI the forward layer is “proyectado” or “planeado”, never “virtual”, which already means money reserved in liquid.
 
 Engine (`src/lib/plan.ts`, on top of `projectedAvailable`):
 

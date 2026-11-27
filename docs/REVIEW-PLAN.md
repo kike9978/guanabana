@@ -1,6 +1,6 @@
 # Review plan: money-logic fixes and UX / information architecture
 
-Status: Phases 1–2 done · 2026-11-27 · scope: everything on `review-hardening` as of 07237f3 plus the working tree.
+Status: Phases 1–3 done · 2026-11-27 · scope: everything on `review-hardening` as of 07237f3 plus the working tree.
 
 Two parts. **Part A** fixes logic that can make Disponible real wrong or invites data-entry mistakes. **Part B** is the UX review: where options, actions, and starting points live, and whether a redesign is worth it.
 
@@ -132,7 +132,7 @@ Still five tabs plus Agregar, so the command bar doesn't change. Rename "Proyecc
 
 1. **Phase 1 — Correctness (A1–A5).** ✅ Done. Also fixed seven places where the centavos change fed `String(cents)` into peso fields (100× amounts).
 2. **Phase 2 — Cheap wins (A6–A14, P1–P4, P10).** ✅ Done. P4 renamed the Ahorro chip to “Cuentas de ahorro” and the Proyección tab to “Planear”. Card payments also default to bank instead of the first account listed.
-3. **Phase 3 — Structure (P5, P6, P9).** Update `docs/PLAN.md` first (screen patterns, tab names), then move screens. About 3–4 days.
+3. **Phase 3 — Structure (P5, P6, P9).** ✅ Done. Planear is one screen with ¿Puedo comprarlo? on top, which now also checks the purchase on top of your active wishes. Presupuesto is a Movimientos view. The Agregar sheet is split into Registrar and Crear, Reembolso replaced negative amounts, and Inicio keeps only Gasto and Ingreso.
 4. **Phase 4 — Guidance (P7, P8).** Setup checklist, undo, search. About 3 days.
 
 Each phase ends with `bun run check` and a run-through on a phone-sized viewport of these flows: first run, payday with rules, paying a card, paying a bill, logging a refund, and planning a purchase.
