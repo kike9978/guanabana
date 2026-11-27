@@ -1,4 +1,5 @@
 import { DISBURSEMENT_KEY, UNCATEGORIZED_KEY } from '../lib/categories'
+import { ensurePersistence } from './backup'
 import { count, getAll, newRecord, putMany } from './db'
 import { migrateScenarios } from './plan'
 import type { BucketRule, Category, CategoryKind, SavingsBucket, Settings } from './types'
@@ -78,7 +79,7 @@ export function initDb(): Promise<DbSummary> {
   ready ??= (async () => {
     await seedDefaults()
     await migrateScenarios()
-    void navigator.storage?.persist?.()
+    void ensurePersistence().catch(() => undefined)
     return { categories: await count('categories') }
   })().catch((error: unknown) => {
     ready = null

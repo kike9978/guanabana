@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { downloadBackup, ensurePersistence, lastBackupAt, parseBackup, restoreBackup, type Backup, type StorageStatus } from '../db/backup'
 import { CategoryManager } from '../components/CategoryManager'
 import { AmountField, FieldError, FieldNote, FormActions, TextField } from '../components/fields'
 import { FooterHint, Panel } from '../components/hud'
@@ -67,6 +68,115 @@ function SettingsForm({ settings }: { settings: Settings }) {
   )
 }
 
+const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
+
+function BackupPanel() {
+  const [status, setStatus] = useState<StorageStatus | null>(null)
+  const [last, setLast] = useState(lastBackupAt)
+  const [pending, setPending] = useState<Backup | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    ensurePersistence()
+      .then((next) => active && setStatus(next))
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function exportNow() {
+    setBusy(true)
+    setError(null)
+    try {
+      await downloadBackup()
+      setLast(lastBackupAt())
+      setMessage('Respaldo descargado. Guárdalo fuera del navegador (Drive, correo, etc.).')
+    } catch {
+      setError('No se pudo crear el respaldo.')
+    }
+    setBusy(false)
+  }
+
+  async function pickFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setMessage(null)
+    try {
+      setPending(parseBackup(await file.text()))
+      setError(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo leer el archivo.')
+    }
+  }
+
+  async function confirmRestore() {
+    if (!pending) return
+    setBusy(true)
+    try {
+      await restoreBackup(pending)
+      setMessage('Respaldo restaurado.')
+      setError(null)
+    } catch {
+      setError('No se pudo restaurar. Tus datos actuales no cambiaron.')
+    }
+    setPending(null)
+    setBusy(false)
+  }
+
+  const persistNote =
+    status?.persisted === true
+      ? 'El navegador marcó tus datos como persistentes.'
+      : status?.persisted === false
+        ? 'El navegador puede borrar tus datos si falta espacio o si limpias los datos del sitio. Instala la app y descarga respaldos seguido.'
+        : null
+
+  return (
+    <div className="form">
+      {persistNote && <FieldNote>{persistNote}</FieldNote>}
+      {status?.usage != null && status.quota != null && (
+        <FieldNote>
+          Uso: {megabytes(status.usage)} de {megabytes(status.quota)}
+        </FieldNote>
+      )}
+      <FieldNote>Último respaldo: {last ? new Date(last).toLocaleString('es-MX') : 'nunca'}</FieldNote>
+
+      {pending ? (
+        <>
+          <FieldError>
+            Esto reemplaza todos tus datos actuales con el respaldo del {new Date(pending.exported_at).toLocaleString('es-MX')}.
+          </FieldError>
+          <div className="verb-row">
+            <button type="button" className="verb-button verb-primary" disabled={busy} onClick={() => void confirmRestore()}>
+              Restaurar
+            </button>
+            <button type="button" className="verb-button" onClick={() => setPending(null)}>
+              Cancelar
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="verb-row">
+          <button type="button" className="verb-button verb-primary" disabled={busy} onClick={() => void exportNow()}>
+            Descargar respaldo
+          </button>
+          <label className="verb-button">
+            Restaurar respaldo
+            <input type="file" accept="application/json,.json" hidden onChange={(event) => void pickFile(event)} />
+          </label>
+        </div>
+      )}
+
+      {error && <FieldError>{error}</FieldError>}
+      {message && <FieldNote>{message}</FieldNote>}
+    </div>
+  )
+}
+
 export function Ajustes() {
   const data = useMoneyData()
   const { loaded, settings } = data
@@ -81,6 +191,9 @@ export function Ajustes() {
         </Panel>
         <Panel title="Categorías">
           <CategoryManager data={data} />
+        </Panel>
+        <Panel title="Respaldo">
+          <BackupPanel />
         </Panel>
         <FooterHint>Todo se guarda solo en este dispositivo.</FooterHint>
       </div>
