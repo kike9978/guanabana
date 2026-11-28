@@ -1,6 +1,6 @@
 # Purchase plan: future expenses, uncertain wishes, and paying from apartados
 
-Status: Phase 1 done · 2026-11-28 · scope: Planear (¿Puedo comprarlo?, lista de deseos), Pagos fijos one-time bills, and Ya lo compré.
+Status: Phases 1–2 done · 2026-11-28 · scope: Planear (¿Puedo comprarlo?, lista de deseos), Pagos fijos one-time bills, and Ya lo compré.
 
 **Why.** Three places hold "money I'll spend on a future date": ¿Puedo comprarlo?, a deseo, and a **Una vez** bill in Pagos fijos. Each one is sound on its own, but the UI never says which to use. The quick check also gives the wrong answer for anything an apartado already covers. And a real purchase like the one below doesn't fit any of them cleanly.
 
@@ -30,20 +30,20 @@ Built as written, plus: the Agregar → Crear item, the Tiempo verb, the setup c
 
 ---
 
-## Phase 2: Apartados in ¿Puedo comprarlo? (M)
+## Phase 2: Apartados in ¿Puedo comprarlo? (M) ✅ Done
 
 Today `projectPurchase` (`src/lib/projection.ts:146`) checks only against Disponible real. The single row "Apartados en banco y efectivo" (`src/screens/plan/QuickCheck.tsx:204`) lumps every apartado together. A 25k flight fully covered by Viajes reads as **Faltarían…**.
 
-- [ ] Add **Usar apartados** to the quick check, reusing `DrawLines` from the wish form, below Pagar con. Collapsed by default as "+ Usar un apartado".
-- [ ] `PurchaseInput` gets `draws: BucketDraw[]`. Use the same rule as the plan: a draw is capped by the apartado's projected balance from the purchase date on, and with a card it covers charges as they post (all at once, or monthly with MSI). Reuse the `grant`/`costOn` logic from `src/lib/plan.ts`; don't write a second formula.
-- [ ] Add one table row per draw: "De {apartado}", requested vs projected. Amber with "Solo tendría $X ese día" when capped. Drop the lumped row once a draw is chosen.
-- [ ] Verdict copy when apartados cover it all: "Alcanza con {apartado} · tu Disponible real no cambia".
-- [ ] **Agregar al plan** carries the draws into `bucket_draws`.
-- [ ] The "Con tus deseos activos" row includes the draft's draws, which `projectPlan` already handles.
+- [x] Add **Usar apartados** to the quick check, reusing `DrawLines` from the wish form, below Pagar con. Collapsed by default as "+ Usar un apartado".
+- [x] `PurchaseInput` gets `draws: BucketDraw[]`. Use the same rule as the plan: a draw is capped by the apartado's projected balance from the purchase date on, and with a card it covers charges as they post (all at once, or monthly with MSI). Reuse the `grant`/`costOn` logic from `src/lib/plan.ts`; don't write a second formula.
+- [x] Add one table row per draw: "De {apartado}", requested vs projected. Amber with "Solo tendría $X ese día" when capped. Drop the lumped row once a draw is chosen.
+- [x] Verdict copy when apartados cover it all: "Alcanza con {apartado} · tu Disponible real no cambia".
+- [x] **Agregar al plan** carries the draws into `bucket_draws`.
+- [x] The "Con tus deseos activos" row includes the draft's draws, which `projectPlan` already handles.
 
 **Test:** Viajes has 25,000. A quick check for 25,000 drawing 25,000 from Viajes → `after` equals `before`, and the verdict is "Alcanza". After Agregar al plan, the wish has that draw.
 
-**Open question:** for the standalone verdict, should the quick check include the plan's projected rule contributions to the apartado, as the plan does? Recommendation: yes. Otherwise a December check says Viajes has less than it will, and the quick check and the wish disagree.
+**Decided:** the standalone verdict caps each draw by what the apartado holds **today** (and, for one in an Ahorro account, what that account holds), with no projected rules or contributions. That matches the quick check's base line, which also leaves rules out: counting a rule's deposit into the apartado without taking it out of Disponible real would count the same money twice. The "Con tus deseos activos" row still runs the full plan, rules included. A capped draw reads "Hoy tiene $X". Draw logic lives in `projectPurchase` (`grantDraws`, `drawableToday`); tests are in `src/lib/purchaseDraws.test.ts`.
 
 ---
 

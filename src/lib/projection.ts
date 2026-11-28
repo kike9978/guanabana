@@ -1,5 +1,6 @@
-import type { Account, CreditCard, Transaction } from '../db/types'
+import type { Account, BucketDraw, CreditCard, SavingsBucket, Transaction } from '../db/types'
 import type { MoneyData } from '../db/useMoneyData'
+import { bucketBalance, homeAccount } from './buckets'
 import { billWindowStart, incomeCycle, loanCommitments } from './cycle'
 import { dateToIso, daysBetween, isoToDate } from './dates'
 import { isSpending } from './ledger'
@@ -122,6 +123,17 @@ export interface PurchaseInput extends ProjectionAssumptions {
   date: string
   cardId: string | null
   msiMonths?: number | null
+  /** Apartados that pay part of the purchase. */
+  draws?: BucketDraw[]
+}
+
+export interface PurchaseDraw {
+  bucket: SavingsBucket
+  requested: number
+  /** What the apartado can give: its balance today (and its account's), and no more than the purchase still needs. */
+  granted: number
+  /** What the apartado holds today. */
+  balance: number
 }
 
 export interface Checkpoint {
@@ -137,6 +149,34 @@ export interface PurchaseResult {
   checkpoints: Checkpoint[]
   unknownIncome: number
   card: { card: CreditCard; debtAfter: number; nextPaymentRise: number } | null
+  draws: PurchaseDraw[]
+  /** What the apartados pay in total. With a card it covers the charges as they enter the reserve. */
+  covered: number
+}
+
+/** What an apartado can hand over today: its balance, and for one in an Ahorro account no more than that account holds. */
+export function drawableToday(bucket: SavingsBucket, data: Pick<MoneyData, 'bucketMoves' | 'accounts'>): number {
+  const balance = bucketBalance(bucket, data.bucketMoves)
+  const home = homeAccount(bucket, data.accounts)
+  return roundMoney(Math.max(0, home ? Math.min(balance, home.current_balance) : balance))
+}
+
+/**
+ * Each draw is capped by what its apartado has today and by what the purchase still needs. Unlike the Plan, no
+ * rule or planned contribution is assumed: the quick check's base line is Disponible real without them.
+ */
+function grantDraws(data: MoneyData, amount: number, draws: BucketDraw[]): PurchaseDraw[] {
+  const taken = new Map<string, number>()
+  let room = amount
+  return draws.flatMap((draw) => {
+    const bucket = data.buckets.find((b) => b.uuid === draw.bucket_id && !b.archived)
+    if (!bucket || draw.amount <= 0) return []
+    const balance = drawableToday(bucket, data)
+    const granted = roundMoney(Math.max(0, Math.min(draw.amount, balance - (taken.get(bucket.uuid) ?? 0), room)))
+    taken.set(bucket.uuid, (taken.get(bucket.uuid) ?? 0) + granted)
+    room = roundMoney(room - granted)
+    return [{ bucket, requested: draw.amount, granted, balance }]
+  })
 }
 
 export function projectPurchase(data: MoneyData, today: Date, input: PurchaseInput): PurchaseResult {
@@ -149,11 +189,15 @@ export function projectPurchase(data: MoneyData, today: Date, input: PurchaseInp
   const card = data.cards.find((c) => c.uuid === input.cardId)
   const msi = card && (input.msiMonths ?? 0) > 1 ? { date: dateToIso(on), amount: input.amount, months: input.msiMonths! } : null
   const cost = (date: Date) => (msi && card ? roundMoney(input.amount - msiUnbilled(msi, card.statement_day, date)) : input.amount)
+  const draws = grantDraws(data, input.amount, input.draws ?? [])
+  const covered = roundMoney(draws.reduce((sum, draw) => sum + draw.granted, 0))
+  // What leaves Disponible real by `date`: the cost so far, less what the apartados cover of it.
+  const takes = (date: Date) => roundMoney(cost(date) - Math.min(covered, cost(date)))
   const checkpoints = dates.map((date) => ({
     date,
-    available: roundMoney(projectedAvailable(data, today, date, input) - cost(date)),
+    available: roundMoney(projectedAvailable(data, today, date, input) - takes(date)),
   }))
-  const before = roundMoney(checkpoints[0].available + cost(on))
+  const before = roundMoney(checkpoints[0].available + takes(on))
   const lowest = checkpoints.reduce((min, point) => (point.available < min.available ? point : min))
   return {
     date: on,
@@ -163,5 +207,7 @@ export function projectPurchase(data: MoneyData, today: Date, input: PurchaseInp
     checkpoints,
     unknownIncome: data.recurring.filter((item) => item.active && item.type === 'income' && item.amount === null).length,
     card: card ? { card, debtAfter: roundMoney(card.current_balance + input.amount), nextPaymentRise: cost(on) } : null,
+    draws,
+    covered,
   }
 }

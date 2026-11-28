@@ -3,7 +3,7 @@ import { AmountField, ChoiceField, FieldError, FieldNote, SelectField, TextField
 import { FooterHint, Panel, type Tone } from '../../components/hud'
 import { selectable } from '../../db/accounts'
 import { addPlanItem, nextSortOrder } from '../../db/plan'
-import type { PlanItem, PlannedContribution } from '../../db/types'
+import type { BucketDraw, PlanItem, PlannedContribution } from '../../db/types'
 import type { MoneyData } from '../../db/useMoneyData'
 import { bucketsInLiquid } from '../../lib/buckets'
 import { todayIso } from '../../lib/dates'
@@ -12,6 +12,7 @@ import { MSI_TERMS } from '../../lib/msi'
 import { parseMoney } from '../../lib/parseAmount'
 import { projectPlan } from '../../lib/plan'
 import { PROJECTION_HORIZON_DAYS, projectPurchase, type PurchaseResult } from '../../lib/projection'
+import { DrawLines } from './parts'
 import { money, MSI_NONE } from './shared'
 
 export interface PlanAssumptions {
@@ -27,10 +28,18 @@ function resultTone(result: PurchaseResult): Tone {
   return 'safe'
 }
 
-function verdict(result: PurchaseResult): string {
+function verdict(result: PurchaseResult, amount: number): string {
   if (result.after < 0) return `Faltarían ${money(-result.after)} ese día`
   if (result.lowest.available < 0) return `Faltarían ${money(-result.lowest.available)} el ${formatDate(result.lowest.date)}`
+  if (result.covered > 0 && result.covered >= amount) {
+    return `Alcanza con ${result.draws.filter((d) => d.granted > 0).map((d) => d.bucket.name).join(' y ')} · tu Disponible real no cambia`
+  }
   return `Alcanza · sobran ${money(result.lowest.available)}`
+}
+
+function drawNote(draw: PurchaseResult['draws'][number]): string | null {
+  if (draw.granted >= draw.requested) return null
+  return draw.balance < draw.requested ? `Hoy tiene ${money(draw.balance)}` : 'La compra ya está cubierta'
 }
 
 const heat = (value: number) => (value < 0 ? ' text-heat' : '')
@@ -58,11 +67,16 @@ export function QuickCheck({
   const [cardId, setCardId] = useState('')
   const [msiMonths, setMsiMonths] = useState(MSI_NONE)
   const [name, setName] = useState('')
+  const [draws, setDraws] = useState<{ bucket_id: string; amount: string }[]>([])
   const [error, setError] = useState<string | null>(null)
 
   const value = parseMoney(amount)
   const cards = selectable(data.cards, [cardId])
   const ready = value !== null && value > 0 && Boolean(date)
+  const bucketDraws: BucketDraw[] = draws
+    .map((draw) => ({ bucket_id: draw.bucket_id, amount: parseMoney(draw.amount || '0') ?? 0 }))
+    .filter((draw) => draw.amount > 0)
+  const hasBuckets = data.buckets.some((bucket) => !bucket.archived)
   const day = date < todayIso() ? todayIso() : date
   const result = ready
     ? projectPurchase(data, today, {
@@ -70,6 +84,7 @@ export function QuickCheck({
         date: day,
         cardId: cardId || null,
         msiMonths: cardId ? msiMonths : null,
+        draws: bucketDraws,
         incomeFactor: assumptions.incomeFactor,
         extraExpenses: assumptions.extraExpenses,
         dailySpend: assumptions.dailySpend,
@@ -85,7 +100,7 @@ export function QuickCheck({
     card_id: cardId || null,
     msi_months: cardId && msiMonths !== MSI_NONE ? msiMonths : null,
     category_id: null,
-    bucket_draws: [],
+    bucket_draws: bucketDraws,
     notes: '',
   }
   // The same purchase as the last wish, so it sees every active wish above it.
@@ -103,7 +118,9 @@ export function QuickCheck({
       })
     : null
   const planLowest = withPlan?.lowest ?? null
-  const required = result ? (result.card?.nextPaymentRise ?? value ?? 0) : 0
+  // What Disponible real has to give on the day: the charge (or first MSI charge), less what the apartados cover.
+  const charge = result ? (result.card?.nextPaymentRise ?? value ?? 0) : 0
+  const required = result ? Math.max(0, charge - Math.min(result.covered, charge)) : 0
   const held = bucketsInLiquid(data.buckets, data.bucketMoves, data.accounts)
   const short = result ? Math.max(0, -Math.min(result.after, result.lowest.available, planLowest?.available ?? 0)) : 0
 
@@ -113,6 +130,7 @@ export function QuickCheck({
       const item = await addPlanItem(items, fields)
       setAmount('')
       setName('')
+      setDraws([])
       setError(null)
       onAdded(item.uuid)
     } catch {
@@ -143,11 +161,18 @@ export function QuickCheck({
             options={[{ value: String(MSI_NONE), label: 'No' }, ...MSI_TERMS.map((term) => ({ value: String(term), label: String(term) }))]}
           />
         )}
+        {hasBuckets && (
+          <>
+            {draws.length > 0 && <h3 className="field-label">Usar apartados</h3>}
+            <DrawLines data={data} draws={draws} onChange={setDraws} />
+            {cardId && draws.length > 0 && <FieldNote>Con tarjeta, lo del apartado cubre los cargos conforme entran a tu corte.</FieldNote>}
+          </>
+        )}
       </div>
 
       {result && (
         <>
-          <p className={`verdict tone-${resultTone(result)}`}>{verdict(result)}</p>
+          <p className={`verdict tone-${resultTone(result)}`}>{verdict(result, value ?? 0)}</p>
           <table className="roster requirements">
             <thead>
               <tr>
@@ -157,6 +182,16 @@ export function QuickCheck({
               </tr>
             </thead>
             <tbody>
+              {result.draws.map((draw) => (
+                <tr key={draw.bucket.uuid}>
+                  <td>
+                    De {draw.bucket.name}
+                    {drawNote(draw) && <span className="row-sub text-amber">{drawNote(draw)}</span>}
+                  </td>
+                  <td className="num mono">{money(draw.requested)}</td>
+                  <td className={`num mono${draw.granted < draw.requested ? ' text-amber' : ''}`}>{money(draw.granted)}</td>
+                </tr>
+              ))}
               <tr>
                 <td>
                   Disponible real
@@ -201,16 +236,18 @@ export function QuickCheck({
                   <td className="num mono">{money(result.card.debtAfter)}</td>
                 </tr>
               )}
-              <tr>
-                <td>
-                  Apartados en banco y efectivo
-                  <span className="row-sub">
-                    {short === 0 ? 'No cambian' : held >= short ? 'Alcanzarían a cubrir la diferencia' : 'No alcanzan a cubrir la diferencia'}
-                  </span>
-                </td>
-                <td className="num mono">{short > 0 ? money(short) : '—'}</td>
-                <td className="num mono">{money(held)}</td>
-              </tr>
+              {result.draws.length === 0 && (
+                <tr>
+                  <td>
+                    Apartados en banco y efectivo
+                    <span className="row-sub">
+                      {short === 0 ? 'No cambian' : held >= short ? 'Alcanzarían a cubrir la diferencia' : 'No alcanzan a cubrir la diferencia'}
+                    </span>
+                  </td>
+                  <td className="num mono">{short > 0 ? money(short) : '—'}</td>
+                  <td className="num mono">{money(held)}</td>
+                </tr>
+              )}
             </tbody>
           </table>
           <div className="form">
