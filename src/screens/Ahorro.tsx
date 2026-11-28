@@ -29,7 +29,7 @@ export function Ahorro({
   const selectedBucket = active.find((bucket) => bucket.uuid === selected)
   const creating = selected === NEW_BUCKET
   const total = roundMoney(active.reduce((sum, bucket) => sum + bucketBalance(bucket, data.bucketMoves), 0))
-  const openingTotal = roundMoney(active.reduce((sum, bucket) => sum + Math.max(0, openingBalance(bucket.uuid, data.bucketMoves)), 0))
+  const openingTotal = roundMoney(active.reduce((sum, bucket) => sum + Math.max(0, openingBalance(bucket, data.bucketMoves)), 0))
 
   return (
     <div className={`stage-grid${selectedBucket || creating ? '' : ' stage-grid--single'}`}>

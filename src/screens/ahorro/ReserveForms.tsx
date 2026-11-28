@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { AmountField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../../components/fields'
 import { ACCOUNT_TYPE_LABEL, isLiquid, selectable } from '../../db/accounts'
-import { assignUnassigned, depositToBucket, fijarSaldo, fijarSaldoInAccount, fundFromBucket, recognizeOpening, withdrawFromBucket } from '../../db/buckets'
+import { assignUnassigned, depositToBucket, fijarSaldo, fijarSaldoInAccount, fundFromBucket, recognizeOpening } from '../../db/buckets'
 import type { Account, SavingsBucket } from '../../db/types'
 import { useMoneySnapshot, type MoneyData } from '../../db/useMoneyData'
-import { bucketBalance, fijarGap, fijarInAccountSplit, isHeldInLiquid, openingBalance, reservedBalance, unassignedIn, withdrawSplit } from '../../lib/buckets'
+import { bucketBalance, fijarGap, fijarInAccountSplit, isHeldInLiquid, openingBalance, reservedBalance, unassignedIn } from '../../lib/buckets'
 import { pickValid } from '../../lib/forms'
 import { roundMoney } from '../../lib/money'
 import { moneyInput, parseMoney } from '../../lib/parseAmount'
@@ -135,20 +135,15 @@ export function ReleaseForm({ bucket, home, data, onDone }: { bucket: SavingsBuc
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const options = [
-    ...selectable(data.accounts)
-      .filter((a) => a.uuid !== home.uuid && isLiquid(a))
-      .map((a) => ({ value: a.uuid, label: `Traer a ${a.name} · ${money(a.current_balance)}` })),
-    { value: home.uuid, label: `Se queda en ${home.name}, sin apartar` },
-  ]
+  // The account's balance is the sum of its apartados, so money that leaves the apartado leaves the account too.
+  const options = selectable(data.accounts)
+    .filter((a) => a.uuid !== home.uuid && isLiquid(a))
+    .map((a) => ({ value: a.uuid, label: `Traer a ${a.name} · ${money(a.current_balance)}` }))
   const activeTo = pickValid(toId, options)
   const to = data.accounts.find((a) => a.uuid === activeTo)
-  const stays = to?.uuid === home.uuid
   const value = parseMoney(amount)
   const moved = value ?? 0
   const balance = bucketBalance(bucket, data.bucketMoves)
-  const reserved = reservedBalance(bucket, data.bucketMoves)
-  const unassigned = unassignedIn(home, data.buckets, data.bucketMoves)
   const available = useMoneySnapshot().breakdown.total
   const shown = value === null ? 'Se transfiere el monto' : `Se transfieren ${money(value)}`
 
@@ -158,11 +153,9 @@ export function ReleaseForm({ bucket, home, data, onDone }: { bucket: SavingsBuc
     if (value === null || value <= 0) return setError('Escribe un monto mayor a cero.')
     if (value > balance) return setError(`El apartado tiene ${money(balance)}.`)
     if (!reason.trim()) return setError('Escribe para qué lo usas. Queda en el historial.')
-    if (!stays && value > home.current_balance) return setError(`En ${home.name} hay ${money(home.current_balance)}. Si no coincide, actualiza su saldo en Cuentas.`)
     setSaving(true)
     try {
-      if (stays) await withdrawFromBucket(bucket, { ...withdrawSplit(reserved, value), reason: reason.trim() })
-      else await fundFromBucket({ bucket, from: home, to, amount: value, reason: reason.trim() })
+      await fundFromBucket({ bucket, from: home, to, amount: value, reason: reason.trim() })
       onDone()
     } catch {
       setError('No se pudo guardar. Intenta de nuevo.')
@@ -173,19 +166,17 @@ export function ReleaseForm({ bucket, home, data, onDone }: { bucket: SavingsBuc
   return (
     <form className="form" onSubmit={submit} noValidate>
       <AmountField label="Retirar (MXN)" value={amount} onChange={(v) => { setAmount(v); setError(null) }} invalid={error !== null} autoFocus />
+      {options.length === 0 && <FieldNote>Agrega una cuenta de banco o efectivo en Cuentas para traer el dinero.</FieldNote>}
       {activeTo && <SelectField label="A dónde va" value={activeTo} onChange={(v) => { setToId(v); setError(null) }} options={options} />}
       <TextField label="Motivo" value={reason} onChange={setReason} placeholder="Ej. Vuelo a Oaxaca" />
       <div className="stat-list">
         <Change label={bucket.name} before={balance} after={roundMoney(balance - moved)} />
-        {stays && <Change label={`Sin apartar en ${home.name}`} before={unassigned} after={roundMoney(unassigned + moved)} />}
-        {to && !stays && <Change label={home.name} before={home.current_balance} after={roundMoney(home.current_balance - moved)} />}
-        {to && !stays && <Change label={to.name} before={to.current_balance} after={roundMoney(to.current_balance + moved)} />}
-        <Change label="Disponible real" before={available} after={stays ? available : roundMoney(available + moved)} total />
+        <Change label={home.name} before={home.current_balance} after={roundMoney(home.current_balance - moved)} />
+        {to && <Change label={to.name} before={to.current_balance} after={roundMoney(to.current_balance + moved)} />}
+        <Change label="Disponible real" before={available} after={roundMoney(available + moved)} total />
       </div>
       <FieldNote>
-        {stays
-          ? `El dinero sigue en ${home.name}, sin apartar. Tu Disponible real no cambia.`
-          : `${shown} de ${home.name} a ${to?.name ?? 'la cuenta'}. Tu Disponible real sube esa cantidad.`}
+        {`${shown} de ${home.name} a ${to?.name ?? 'la cuenta'}. Tu Disponible real sube esa cantidad. Para bajar el apartado sin sacar dinero, usa Fijar saldo.`}
       </FieldNote>
       {error && <FieldError>{error}</FieldError>}
       <FormActions submitLabel="Retirar" saving={saving} onCancel={onDone} />
@@ -242,7 +233,7 @@ export function FijarForm({ bucket, data, onDone }: { bucket: SavingsBucket; dat
 }
 
 export function RecognizeForm({ bucket, data, onDone }: { bucket: SavingsBucket; data: MoneyData; onDone: () => void }) {
-  const opening = openingBalance(bucket.uuid, data.bucketMoves)
+  const opening = openingBalance(bucket, data.bucketMoves)
   const liquid = isHeldInLiquid(bucket, data.accounts)
   const available = useMoneySnapshot().breakdown.total
   const after = liquid ? roundMoney(available - opening) : available

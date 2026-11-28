@@ -3,7 +3,7 @@ import { FieldError, FieldNote } from '../../components/fields'
 import { FooterHint, Panel, StatBar } from '../../components/hud'
 import { ACCOUNT_TYPE_LABEL, STRATEGY_LABEL, canArchive, isLiquid, setAccountArchived, setCardArchived } from '../../db/accounts'
 import type { MoneyData } from '../../db/useMoneyData'
-import { bucketsInAccount, unassignedIn } from '../../lib/buckets'
+import { bucketsInAccount, derivesBalance, unassignedIn } from '../../lib/buckets'
 import { formatDate } from '../../lib/format'
 import { categoryLabel } from '../../lib/categories'
 import { isoToDate } from '../../lib/dates'
@@ -25,7 +25,8 @@ export function Dossier({ data, selection, onClose }: { data: MoneyData; selecti
   const isOpening = account?.type === 'unassigned'
   const isSavings = account !== undefined && !isLiquid(account)
   const held = account && isSavings ? bucketsInAccount(account.uuid, data.buckets, data.bucketMoves) : []
-  const unassigned = account && held.length > 0 ? unassignedIn(account, data.buckets, data.bucketMoves) : 0
+  const derived = account !== undefined && derivesBalance(account, data.buckets)
+  const unassigned = account && held.length > 0 && !derived ? unassignedIn(account, data.buckets, data.bucketMoves) : 0
   const scale = Math.max(1, account?.current_balance ?? 0, ...held.map((row) => row.balance))
   const movements = data.transactions.filter((tx) =>
     card ? tx.cc_id === card.uuid : tx.account_id === record.uuid || tx.to_account_id === record.uuid,
@@ -81,7 +82,7 @@ export function Dossier({ data, selection, onClose }: { data: MoneyData; selecti
         <>
           <div className="stat-list">
             <div className="readout">
-              <span className="dim">{card ? 'Deuda' : 'Saldo'}</span>
+              <span className="dim">{card ? 'Deuda' : derived ? 'Saldo · suma de sus apartados' : 'Saldo'}</span>
               <span className="mono">{money(record.current_balance)}</span>
             </div>
             {card && msiPending > 0 && (
@@ -134,7 +135,7 @@ export function Dossier({ data, selection, onClose }: { data: MoneyData; selecti
               {held.map((row) => (
                 <StatBar key={row.bucket.uuid} label={row.bucket.name} value={money(row.balance)} ratio={row.balance / scale} />
               ))}
-              <StatBar label="Sin apartar" value={money(unassigned)} ratio={unassigned / scale} tone={unassigned < 0 ? 'tight' : 'safe'} />
+              {!derived && <StatBar label="Sin apartar" value={money(unassigned)} ratio={unassigned / scale} tone={unassigned < 0 ? 'tight' : 'safe'} />}
             </div>
           )}
           {unassigned < 0 && account && (
@@ -173,7 +174,7 @@ export function Dossier({ data, selection, onClose }: { data: MoneyData; selecti
             </div>
           )}
           <div className="verb-row">
-            {!record.archived && (
+            {!record.archived && !derived && (
               <button type="button" className="verb-button verb-primary" onClick={() => setMode('reconcile')}>
                 <span className="key-glyph">A</span>
                 {isSavings ? 'Actualizar saldo' : 'Ajustar saldo'}
@@ -198,7 +199,9 @@ export function Dossier({ data, selection, onClose }: { data: MoneyData; selecti
               ? 'Archivada: no aparece al registrar, pero su historial se queda.'
               : isOpening
                 ? 'El saldo sin origen se ajusta desde Inicio o se transfiere a una cuenta.'
-                : isSavings
+                : derived
+                  ? 'El saldo es la suma de sus apartados. Para rendimientos o un saldo distinto, usa Fijar saldo en cada apartado, en Ahorro.'
+                  : isSavings
                   ? 'Actualiza el saldo cuando veas tu estado de cuenta. Los rendimientos se reparten en tus apartados.'
                   : 'Ajusta cuando tu banco o tu cartera no coincida con la app.'}
           </FooterHint>

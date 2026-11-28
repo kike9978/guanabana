@@ -236,20 +236,20 @@ export function Plan({ data, header }: { data: MoneyData; header: ReactNode }) {
               <tbody>
                 {chosen.points.map((point, index) => (
                   <tr key={point.date.getTime()}>
-                    <td className="mono dim">
+                    <td className="mono dim wrap">
                       {formatDate(point.date)}
                       {index === 0 && <span className="row-sub">Hoy</span>}
                     </td>
-                    <td className={`num mono${point.base < 0 ? ' text-heat' : ''}`}>{money(point.base)}</td>
-                    <td className={`num mono${point.available < 0 ? ' text-heat' : ''}`}>{money(point.available)}</td>
+                    <td className={`num mono${point.base < 0 ? ' text-heat' : ''}`}>{formatAmount(point.base)}</td>
+                    <td className={`num mono${point.available < 0 ? ' text-heat' : ''}`}>{formatAmount(point.available)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <FooterHint>
               {includeRules
-                ? 'Cada fila ya descuenta tus pagos y lo que tus reglas apartarían ese día.'
-                : 'Cada fila ya descuenta tus pagos. Las reglas de ahorro no se incluyen.'}
+                ? 'Montos en MXN. Cada fila ya descuenta tus pagos y lo que tus reglas apartarían ese día.'
+                : 'Montos en MXN. Cada fila ya descuenta tus pagos. Las reglas de ahorro no se incluyen.'}
             </FooterHint>
           </Panel>
         </aside>

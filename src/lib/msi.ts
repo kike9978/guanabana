@@ -2,7 +2,7 @@ import type { CreditCard, Transaction } from '../db/types'
 import { dateToIso, isoToDate, nextDateForDay } from './dates'
 import { roundMoney } from './money'
 
-export const MSI_TERMS = [3, 6, 9, 12, 18, 24] as const
+export const MSI_TERMS = [3, 6, 9, 12, 15, 18, 24] as const
 
 export interface MsiCharge {
   date: Date

@@ -12,7 +12,7 @@ export const MONEY_FIELDS: Partial<Record<StoreName, string[]>> = {
   credit_cards: ['limit', 'current_balance', 'opening_balance', 'statement_balance', 'minimum_payment'],
   transactions: ['amount'],
   transaction_lines: ['line_total', 'unit_price'],
-  savings_buckets: ['target', 'income_share.amount'],
+  savings_buckets: ['target', 'income_share.amount', 'initial_balance'],
   bucket_moves: ['amount'],
   recurring_items: ['amount'],
   recurring_overrides: ['amount'],

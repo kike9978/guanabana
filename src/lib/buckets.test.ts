@@ -16,6 +16,8 @@ import {
   setAsideThisCycle,
   targetPace,
   unassignedIn,
+  withDerivedBalances,
+  derivesBalance,
   withdrawSplit,
 } from './buckets'
 import { computeRealAvailable } from './realAvailable'
@@ -85,7 +87,7 @@ describe('buckets', () => {
     const opening = { ...move('emergency', 6000, '2026-09-03'), source: 'opening' as const }
     const all = [...moves, opening]
     expect(bucketBalance(emergency, all)).toBe(8500)
-    expect(openingBalance(emergency.uuid, all)).toBe(6000)
+    expect(openingBalance(emergency, all)).toBe(6000)
     expect(reservedBalance(emergency, all)).toBe(2500)
     expect(bucketsInLiquid([emergency], all, [bank])).toBe(2500)
     expect(fijarGap(8500, 2500, 9000)).toEqual({ gap: 500 })
@@ -94,6 +96,35 @@ describe('buckets', () => {
     expect(withdrawSplit(2500, 3000)).toEqual({ fromReserved: 2500, fromOpening: 500 })
     expect(withdrawSplit(0, 400)).toEqual({ fromReserved: 0, fromOpening: 400 })
     expect(bucketsInLiquid([retirement], [{ ...move('retirement', 1000, '2026-09-01'), source: 'opening' }], [savings])).toBe(0)
+  })
+
+  test('saldo inicial counts as opening money without a move', () => {
+    const started = { ...emergency, initial_balance: 4000 }
+    expect(bucketBalance(started, moves)).toBe(6500)
+    expect(openingBalance(started, moves)).toBe(4000)
+    expect(reservedBalance(started, moves)).toBe(2500)
+    expect(bucketsInLiquid([started], moves, [bank])).toBe(2500)
+    expect(bucketHistory(started, moves)).toHaveLength(2)
+  })
+
+  test('saldo inicial of an apartado in a savings account is money already in that account', () => {
+    const started = { ...retirement, initial_balance: 5000 }
+    expect(bucketBalance(started, moves)).toBe(9000)
+    expect(openingBalance(started, moves)).toBe(0)
+    expect(reservedBalance(started, moves)).toBe(9000)
+    expect(unassignedIn(savings, [started], moves)).toBe(savings.current_balance - 9000)
+    expect(bucketsInLiquid([started], moves, [bank, savings])).toBe(0)
+  })
+
+  test('a savings account with apartados shows the sum of its apartados', () => {
+    const started = { ...retirement, initial_balance: 5000 }
+    const [shownBank, shownSavings] = withDerivedBalances([bank, { ...savings, current_balance: 0 }], [emergency, started], moves)
+    expect(derivesBalance(savings, [emergency, started])).toBe(true)
+    expect(derivesBalance(bank, [emergency, started])).toBe(false)
+    expect(shownBank).toBe(bank)
+    expect(shownSavings.current_balance).toBe(9000)
+    expect(unassignedIn(shownSavings, [started], moves)).toBe(0)
+    expect(derivesBalance(savings, [{ ...started, archived: true }])).toBe(false)
   })
 
   test('history is newest first', () => {

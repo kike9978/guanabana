@@ -1,4 +1,5 @@
 import { createContext, createElement, useContext, useMemo, type ReactNode } from 'react'
+import { withDerivedBalances } from '../lib/buckets'
 import { dateToIso, isoToDate } from '../lib/dates'
 import { moneySnapshot, type MoneySnapshot } from '../lib/snapshot'
 import { useClock } from '../lib/useClock'
@@ -75,6 +76,8 @@ function useLoadMoneyData(): MoneyData {
     [categories],
   )
   const sortedBuckets = useMemo(() => [...(buckets ?? [])].sort(compareBuckets), [buckets])
+  // Savings accounts with apartados show the sum of their apartados, not the stored balance.
+  const shownAccounts = useMemo(() => withDerivedBalances(accounts ?? EMPTY, buckets ?? EMPTY, bucketMoves ?? EMPTY), [accounts, buckets, bucketMoves])
 
   return useMemo(
     () => ({
@@ -84,7 +87,7 @@ function useLoadMoneyData(): MoneyData {
       lines: lines ?? EMPTY,
       items: sortedItems,
       places: sortedPlaces,
-      accounts: accounts ?? EMPTY,
+      accounts: shownAccounts,
       cards: cards ?? EMPTY,
       categories: sortedCategories,
       transactions: transactions ?? EMPTY,
@@ -97,7 +100,7 @@ function useLoadMoneyData(): MoneyData {
       budgets: budgets ?? EMPTY,
       settings: settings?.[0],
     }),
-    [accounts, cards, categories, transactions, recurring, overrides, loans, installments, buckets, bucketMoves, budgets, settings, lines, items, places, sortedItems, sortedPlaces, sortedCategories, sortedBuckets],
+    [accounts, cards, categories, transactions, recurring, overrides, loans, installments, buckets, bucketMoves, budgets, settings, lines, items, places, sortedItems, sortedPlaces, sortedCategories, sortedBuckets, shownAccounts],
   )
 }
 

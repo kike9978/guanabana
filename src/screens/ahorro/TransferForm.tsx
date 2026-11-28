@@ -20,7 +20,7 @@ export function TransferForm({ bucket, data, onDone }: { bucket: SavingsBucket; 
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const balance = reservedBalance(bucket, data.bucketMoves)
-  const opening = openingBalance(bucket.uuid, data.bucketMoves)
+  const opening = openingBalance(bucket, data.bucketMoves)
   const to = others.find((b) => b.uuid === toId)
   const value = parseMoney(amount)
   const fromHome = homeAccount(bucket, data.accounts)

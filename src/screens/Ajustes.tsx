@@ -13,6 +13,7 @@ import {
 } from '../db/backup'
 import { repairBalances } from '../db/migrations'
 import { findBalanceDrift } from '../lib/balanceCheck'
+import { derivesBalance } from '../lib/buckets'
 import { formatMoney } from '../lib/format'
 import { CategoryManager } from '../components/CategoryManager'
 import { AmountField, ChoiceField, FieldError, FieldNote, FormActions, TextField } from '../components/fields'
@@ -299,7 +300,8 @@ const BALANCE_STORE_LABEL = { accounts: 'Cuenta', credit_cards: 'Tarjeta' } as c
 
 /** Compares each stored balance with opening plus movements. Fixing is per the user's confirmation, never automatic. */
 function BalanceCheckPanel({ data }: { data: MoneyData }) {
-  const drifts = findBalanceDrift(data.accounts, data.cards, data.transactions)
+  // Accounts whose balance is the sum of their apartados have no stored balance to check.
+  const drifts = findBalanceDrift(data.accounts.filter((a) => !derivesBalance(a, data.buckets)), data.cards, data.transactions)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const money = (value: number) => formatMoney(value, 'MXN')

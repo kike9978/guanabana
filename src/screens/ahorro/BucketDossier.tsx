@@ -19,7 +19,7 @@ export function BucketDossier({ bucket, data, onClose }: { bucket: SavingsBucket
   const [error, setError] = useState<string | null>(null)
   const balance = bucketBalance(bucket, data.bucketMoves)
   const reserved = reservedBalance(bucket, data.bucketMoves)
-  const opening = openingBalance(bucket.uuid, data.bucketMoves)
+  const opening = openingBalance(bucket, data.bucketMoves)
   const history = bucketHistory(bucket, data.bucketMoves)
   const reversed = new Set(data.bucketMoves.flatMap((move) => (move.reverses_id ? [move.reverses_id] : [])))
   const account = data.accounts.find((a) => a.uuid === bucket.account_id)
@@ -110,7 +110,7 @@ export function BucketDossier({ bucket, data, onClose }: { bucket: SavingsBucket
             </FieldNote>
           </>
         )}
-        {opening > 0 && (
+        {opening > 0 && !home && (
           <>
             <div className="readout">
               <span className="dim">Reservado de tus cuentas</span>
@@ -162,7 +162,7 @@ export function BucketDossier({ bucket, data, onClose }: { bucket: SavingsBucket
             <span className="key-glyph">F</span>
             Fijar saldo
           </button>
-          {opening > 0 && (
+          {opening > 0 && !home && (
             <button type="button" className="verb-button" onClick={() => setMode('recognize')}>
               <span className="key-glyph">Y</span>
               Ya está en mi banco

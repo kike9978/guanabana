@@ -4,8 +4,13 @@ import { FALLBACK_CYCLE_DAYS, incomeCycle, itemOccurrences, mainIncomes } from '
 import { dateToIso, daysBetween, isoToDate } from './dates'
 import { roundMoney } from './money'
 
+/** The Saldo inicial set in Editar. It is not a move, so it never shows in the history. */
+export function initialBalance(bucket: Pick<SavingsBucket, 'initial_balance'>): number {
+  return bucket.initial_balance ?? 0
+}
+
 export function bucketBalance(bucket: SavingsBucket, moves: BucketMove[]): number {
-  return roundMoney(moves.filter((move) => move.bucket_id === bucket.uuid).reduce((sum, move) => sum + move.amount, 0))
+  return roundMoney(initialBalance(bucket) + moves.filter((move) => move.bucket_id === bucket.uuid).reduce((sum, move) => sum + move.amount, 0))
 }
 
 export function isHeldInLiquid(bucket: Pick<SavingsBucket, 'account_id'>, accounts: Account[]): boolean {
@@ -27,6 +32,20 @@ export function ruleTransferTarget(bucket: Pick<SavingsBucket, 'account_id'>, in
   const home = homeAccount(bucket, accounts)
   if (!home || home.archived || home.uuid === incomeAccount.uuid || !isLiquid(incomeAccount)) return undefined
   return home
+}
+
+/** A savings or investment account with at least one apartado: its balance is the sum of its apartados, never typed in. */
+export function derivesBalance(account: Account, buckets: SavingsBucket[]): boolean {
+  return account.type !== 'unassigned' && !isLiquid(account) && buckets.some((bucket) => !bucket.archived && bucket.account_id === account.uuid)
+}
+
+/** Accounts as the app shows them: each account that derives its balance carries the sum of its apartados. */
+export function withDerivedBalances(accounts: Account[], buckets: SavingsBucket[], moves: BucketMove[]): Account[] {
+  return accounts.map((account) => {
+    if (!derivesBalance(account, buckets)) return account
+    const total = roundMoney(bucketsInAccount(account.uuid, buckets, moves).reduce((sum, row) => sum + row.balance, 0))
+    return total === account.current_balance ? account : { ...account, current_balance: total }
+  })
 }
 
 export interface HeldBucket {
@@ -64,14 +83,23 @@ export function proportionalSplit(amount: number, weights: { id: string; weight:
   return split
 }
 
-/** Money recorded with Fijar saldo. It is part of the apartado and not part of the bank. */
-export function openingBalance(bucketId: string, moves: BucketMove[]): number {
+/** Opening moves alone (Fijar saldo, withdrawals from it), without the Saldo inicial. */
+export function openingMoves(bucketId: string, moves: BucketMove[]): number {
   return roundMoney(moves.filter((move) => move.bucket_id === bucketId && move.source === 'opening').reduce((sum, move) => sum + move.amount, 0))
+}
+
+/**
+ * Money in the apartado that is not part of the bank: Fijar saldo, plus the Saldo inicial of an apartado in bank or
+ * cash. An apartado in a savings account holds its Saldo inicial inside that account, so it is not opening money.
+ */
+export function openingBalance(bucket: SavingsBucket, moves: BucketMove[]): number {
+  const initial = bucket.account_id ? 0 : initialBalance(bucket)
+  return roundMoney(initial + openingMoves(bucket.uuid, moves))
 }
 
 /** The part reserved from bank, cash, or Saldo sin origen: Apartar, income rules, and moves between apartados. */
 export function reservedBalance(bucket: SavingsBucket, moves: BucketMove[]): number {
-  return roundMoney(bucketBalance(bucket, moves) - openingBalance(bucket.uuid, moves))
+  return roundMoney(bucketBalance(bucket, moves) - openingBalance(bucket, moves))
 }
 
 export function bucketsInLiquid(buckets: SavingsBucket[], moves: BucketMove[], accounts: Account[]): number {

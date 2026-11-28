@@ -78,6 +78,8 @@ export interface SavingsBucket extends BaseRecord {
   sort_order?: number
   archived?: boolean
   income_share?: IncomeShare | null
+  /** What the apartado already held when it was set up. Counts in its balance without a move; not part of any account. */
+  initial_balance?: number | null
 }
 
 export interface IncomeShare {
