@@ -4,11 +4,20 @@ import { FooterHint, Panel } from '../../components/hud'
 import { removePlanItem, updatePlanItem } from '../../db/plan'
 import type { PlanItem } from '../../db/types'
 import type { MoneyData } from '../../db/useMoneyData'
+import { isoToDate } from '../../lib/dates'
 import { formatDate } from '../../lib/format'
-import { PLAN_ASAP_MONTHS, type ItemResult } from '../../lib/plan'
+import { PLAN_ASAP_MONTHS, priceMin, windowEnd, type ItemResult } from '../../lib/plan'
 import { ApartarForm } from './ApartarForm'
 import { BuyForm } from './BuyForm'
-import { fundingLine, money, whenLine } from './shared'
+import { amountLine, fundingLine, money, whenLine } from './shared'
+
+function windowLine(item: PlanItem, window: NonNullable<ItemResult['window']>): string {
+  const start = formatDate(isoToDate(item.target_date!))
+  const end = formatDate(windowEnd(item, new Date())!)
+  if (window.allFit) return `Alcanza cualquier día entre el ${start} y el ${end}.`
+  if (window.firstFit) return `Alcanza desde el ${formatDate(window.firstFit)}. Antes faltaría dinero.`
+  return `No alcanza en ninguna fecha entre el ${start} y el ${end}.`
+}
 
 export function ItemDossier({
   data,
@@ -59,9 +68,13 @@ export function ItemDossier({
       <div className="stat-list">
         <div className="readout">
           <span className="dim">{whenLine(item, result)}</span>
-          <span className="mono">{money(item.amount)}</span>
+          <span className="mono">{amountLine(item)}</span>
         </div>
         {funding && <FieldNote>{funding}</FieldNote>}
+        {result?.window && <FieldNote>{windowLine(item, result.window)}</FieldNote>}
+        {result?.lowestAtMin != null && priceMin(item) !== null && (
+          <FieldNote>{`Si cuesta ${money(priceMin(item)!)}, te quedarían ${money(result.lowestAtMin)} en tu punto más bajo.`}</FieldNote>
+        )}
       </div>
       {bought ? (
         <FooterHint>Ya lo compraste. Si borras ese movimiento, el deseo vuelve a tu lista.</FooterHint>

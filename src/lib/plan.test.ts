@@ -201,3 +201,48 @@ describe('plan', () => {
     expect(cardDrawsLeft([phone], [tx], [move, back])[0].left).toBe(2000)
   })
 })
+
+describe('plan ranges', () => {
+  test('a date window reports the first payday it fits, and is tight when its first day does not', () => {
+    const flight = wish({ amount: 25000, target_date: '2026-09-29', target_date_end: '2026-10-20' })
+    const row = projectPlan(data(), today, input({ items: [flight] })).items[0]
+    expect(row.date).toEqual(today)
+    expect(row.window).toEqual({ allFit: false, firstFit: on(10, 15) })
+    expect(row.status).toBe('tight')
+  })
+
+  test('a window that fits every day keeps the usual status', () => {
+    const small = wish({ amount: 5000, target_date: '2026-09-30', target_date_end: '2026-10-20' })
+    const row = projectPlan(data(), today, input({ items: [small] })).items[0]
+    expect(row.window).toEqual({ allFit: true, firstFit: on(9, 30) })
+    expect(row.status).toBe('fits')
+  })
+
+  test('a window where no day fits is short', () => {
+    const huge = wish({ amount: 500000, target_date: '2026-09-30', target_date_end: '2026-10-20' })
+    const row = projectPlan(data(), today, input({ items: [huge] })).items[0]
+    expect(row.window).toEqual({ allFit: false, firstFit: null })
+    expect(row.status).toBe('short')
+  })
+
+  test('the plan reaches past the end of the window', () => {
+    const later = wish({ amount: 5000, target_date: '2026-10-01', target_date_end: '2027-03-01' })
+    const result = projectPlan(data(), today, input({ items: [later] }))
+    expect(result.horizon.getTime()).toBeGreaterThan(on(3, 1).getTime() + 365 * 86_400_000)
+  })
+
+  test('a price range plans with the maximum and reports the lowest point at the minimum', () => {
+    const flight = wish({ amount: 25000, amount_min: 20000, target_date: '2026-10-15' })
+    const row = projectPlan(data(), today, input({ items: [flight] })).items[0]
+    expect(row.lowestAtMin).toBe(row.lowest!.available + 5000)
+    expect(projectPlan(data(), today, input({ items: [wish({ amount: 25000, target_date: '2026-10-15' })] })).items[0].lowestAtMin).toBeNull()
+  })
+
+  test('a wish below a window sees it on the window\'s first day', () => {
+    const flight = wish({ amount: 5000, target_date: '2026-09-30', target_date_end: '2026-12-20' })
+    const after = wish({ amount: 1000, target_date: '2026-10-05' })
+    const result = projectPlan(data(), today, input({ items: [flight, after] }))
+    const alone = projectPlan(data(), today, input({ items: [after] }))
+    expect(result.items[1].before).toBe(alone.items[0].before - 5000)
+  })
+})

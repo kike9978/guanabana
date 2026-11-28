@@ -88,6 +88,13 @@ export interface ItemResult {
   status: ItemStatus
   short: number
   card: { card: CreditCard; debtAfter: number } | null
+  /**
+   * A wish with a date window is placed on the window's first day. This reports whether it would also fit on each
+   * payday inside the window and on its last day, with the wishes above it. Null without a window.
+   */
+  window: { allFit: boolean; firstFit: Date | null } | null
+  /** The lowest point after the wish if it cost `amount_min`. Null without a price range. */
+  lowestAtMin: number | null
 }
 
 export interface BucketPlan {
@@ -141,6 +148,17 @@ function slotMatches(slot: PlannedContribution['income_slot'], rank: IncomeRule 
 function itemDate(item: PlanItem, today: Date): Date | null {
   if (!item.target_date) return null
   return later(isoToDate(item.target_date), today)
+}
+
+/** The last day of a wish's date window, or null when it has one date. */
+export function windowEnd(item: PlanItem, today: Date): Date | null {
+  if (!item.target_date || !item.target_date_end || item.target_date_end <= item.target_date) return null
+  return later(isoToDate(item.target_date_end), today)
+}
+
+/** The low end of a wish's price range, or null when the price is exact. */
+export function priceMin(item: PlanItem): number | null {
+  return item.amount_min != null && item.amount_min > 0 && item.amount_min < item.amount ? item.amount_min : null
 }
 
 /** What the wish takes from Disponible real on `on` before any draw: the whole amount, or with MSI the charges posted by then. */
@@ -198,7 +216,9 @@ export function projectPlan(data: MoneyData, rawToday: Date, input: PlanInput): 
   const buckets = data.buckets.filter((bucket) => !bucket.archived)
   const bucketById = new Map(buckets.map((bucket) => [bucket.uuid, bucket]))
 
-  const dated = items.map((item) => itemDate(item, today)).filter((date): date is Date => date !== null)
+  const dated = items
+    .flatMap((item) => [itemDate(item, today), windowEnd(item, today)])
+    .filter((date): date is Date => date !== null)
   const hasAsap = items.some((item) => !item.target_date)
   let horizon = addDays(today, PLAN_MIN_DAYS)
   for (const date of dated) horizon = later(horizon, addDays(date, TAIL_DAYS))
@@ -295,10 +315,10 @@ export function projectPlan(data: MoneyData, rawToday: Date, input: PlanInput): 
   for (const item of items) {
     const card = item.payment_method === 'credit_card' ? data.cards.find((c) => c.uuid === item.card_id) : undefined
     const fixed = itemDate(item, today)
-    const tryAt = (index: number) => {
-      const granted = grant(item, index)
+    const tryAt = (index: number, wish: PlanItem = item) => {
+      const granted = grant(wish, index)
       const covered = roundMoney(granted.reduce((sum, d) => sum + d.granted, 0))
-      const after = dates.map((on, j) => (j < index ? plan[j] : roundMoney(plan[j] + effect(item, card, dates[index], covered, on))))
+      const after = dates.map((on, j) => (j < index ? plan[j] : roundMoney(plan[j] + effect(wish, card, dates[index], covered, on))))
       const low = after.slice(index).reduce((min, value) => Math.min(min, value), Infinity)
       return { index, granted, covered, after, low }
     }
@@ -334,9 +354,25 @@ export function projectPlan(data: MoneyData, rawToday: Date, input: PlanInput): 
         status: 'short',
         short: 0,
         card: card ? { card, debtAfter: roundMoney(card.current_balance + item.amount) } : null,
+        window: null,
+        lowestAtMin: null,
       })
       continue
     }
+
+    // Checked against the plan before this wish lands, like the placement itself.
+    const end = windowEnd(item, today)
+    const window = end
+      ? (() => {
+          const fits = dates
+            .map((date, index) => ({ date, index }))
+            .filter(({ date, index }) => index >= attempt.index && date <= end && (index === attempt.index || incomeDays.has(dateToIso(date)) || dateToIso(date) === dateToIso(end)))
+            .map(({ date, index }) => ({ date, fits: tryAt(index).low >= 0 }))
+          return { allFit: fits.every((f) => f.fits), firstFit: fits.find((f) => f.fits)?.date ?? null }
+        })()
+      : null
+    const min = priceMin(item)
+    const lowestAtMin = min !== null ? tryAt(attempt.index, { ...item, amount: min }).low : null
 
     const { index, granted, covered, after } = attempt
     const before = plan[index]
@@ -345,8 +381,10 @@ export function projectPlan(data: MoneyData, rawToday: Date, input: PlanInput): 
     let lowest = { date: dates[index], available: plan[index] }
     for (let j = index; j < dates.length; j++) if (plan[j] < lowest.available) lowest = { date: dates[j], available: plan[j] }
     const drawCapped = granted.some((d) => d.granted < d.requested)
-    const status: ItemStatus =
+    const placed: ItemStatus =
       lowest.available < 0 ? 'short' : drawCapped || (before > 0 && lowest.available < before * TIGHT_SHARE) ? 'tight' : 'fits'
+    // A window that fits on some of its days, but not its first, is tight rather than short.
+    const status: ItemStatus = !window || window.allFit ? placed : window.firstFit ? 'tight' : 'short'
     results.push({
       item,
       date: dates[index],
@@ -361,6 +399,8 @@ export function projectPlan(data: MoneyData, rawToday: Date, input: PlanInput): 
       status,
       short: roundMoney(Math.max(0, -lowest.available)),
       card: card ? { card, debtAfter: roundMoney(card.current_balance + item.amount) } : null,
+      window,
+      lowestAtMin: lowestAtMin === null ? null : roundMoney(lowestAtMin),
     })
   }
 

@@ -204,7 +204,7 @@ Local SQLite (Capacitor) or IndexedDB (PWA). Export is encrypted JSON. Every dom
 | `budgets` | category_id (a category or a subcategory), month (`YYYY-MM`, or null for every month), limit_mxn |
 | `settings` | buffer_mxn, cash_reviewed_at, rule_prompt_dismissed_at, first_income_rule, second_income_rule, plan (`{include_rules, in_tiempo}`) |
 | `projection_scenarios` | name, amount, date, card_id, msi_months, income_monthly, daily_spend, extra_expenses. Migrated into `plan_items` and no longer written. |
-| `plan_items` | name, amount, target_date (null = lo antes posible), enabled, sort_order, payment_method (`bank` / `cash` / `credit_card`), card_id, msi_months, category_id, bucket_draws (`[{bucket_id, amount}]`), status (`planned` / `dropped`), tx_id (the purchase; bought while it exists), notes, source |
+| `plan_items` | name, amount (the high end of a price range), amount_min (low end; null = exact price), target_date (null = lo antes posible; with a window, its first day), target_date_end (last day of a date window; null = one date), enabled, sort_order, payment_method (`bank` / `cash` / `credit_card`), card_id, msi_months, category_id, bucket_draws (`[{bucket_id, amount}]`), status (`planned` / `dropped`), tx_id (the purchase; bought while it exists), notes, source |
 | `planned_contributions` | bucket_id, amount, income_slot (`first` / `second` / `both`), enabled. Projection only; never a `bucket_move`. |
 | `ai_jobs` | task, status (`prompt_copied` / `json_pasted` / `validated` / `committed` / `failed`), prompt_hash, response_hash |
 | `share_events` | kind (`url` / `qr` / `file` / `p2p`), payload_hash |

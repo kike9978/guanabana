@@ -16,7 +16,7 @@ import { QuickCheck } from './plan/QuickCheck'
 import { ItemDossier } from './plan/ItemDossier'
 import { ItemForm } from './plan/ItemForm'
 import { StatusCell } from './plan/parts'
-import { DAILY_STEP, EXTRA_STEP, fundingLine, INCOME_STEP, money, NEW_ITEM, planTone, whenLine } from './plan/shared'
+import { amountLine, DAILY_STEP, EXTRA_STEP, fundingLine, INCOME_STEP, money, NEW_ITEM, planTone, whenLine } from './plan/shared'
 
 /** `wish` (from Gasto or a one-time bill) opens the new-wish form with those values. */
 export function Plan({ data, header, wish }: { data: MoneyData; header: ReactNode; wish?: AddPrefill }) {
@@ -77,7 +77,7 @@ export function Plan({ data, header, wish }: { data: MoneyData; header: ReactNod
                 {item.name}
                 <span className="row-sub">{[whenLine(item, byId.get(item.uuid)), fundingLine(data, item)].filter(Boolean).join(' · ')}</span>
               </td>
-              <td className="num mono" data-label="Monto">{money(item.amount)}</td>
+              <td className="num mono" data-label="Monto">{amountLine(item)}</td>
               <td data-label="Estado">{reorder ? <StatusCell item={item} result={byId.get(item.uuid)} /> : <span className="dim">{item.status === 'dropped' ? 'Descartado' : 'Comprado'}</span>}</td>
               <td className="row-actions" onClick={(event) => event.stopPropagation()}>
                 {reorder && (

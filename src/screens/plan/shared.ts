@@ -2,8 +2,8 @@ import type { Tone } from '../../components/hud'
 import type { IncomeSlot, PlanItem } from '../../db/types'
 import type { MoneyData } from '../../db/useMoneyData'
 import { isoToDate } from '../../lib/dates'
-import { formatDate, formatMoney } from '../../lib/format'
-import type { ItemResult, PlanResult } from '../../lib/plan'
+import { formatAmount, formatDate, formatMoney } from '../../lib/format'
+import { priceMin, type ItemResult, type PlanResult } from '../../lib/plan'
 
 export const money = (value: number) => formatMoney(value, 'MXN')
 // Slider steps, in centavos.
@@ -40,7 +40,16 @@ export function fundingLine(data: MoneyData, item: PlanItem): string {
   return parts.join(' · ')
 }
 
+/** "25,000.00 MXN", or "20,000.00–25,000.00 MXN" for a price range. */
+export function amountLine(item: PlanItem): string {
+  const min = priceMin(item)
+  return min === null ? money(item.amount) : `${formatAmount(min)}–${money(item.amount)}`
+}
+
 export function whenLine(item: PlanItem, result: ItemResult | undefined): string {
+  if (item.target_date && item.target_date_end && item.target_date_end > item.target_date) {
+    return `${formatDate(isoToDate(item.target_date))} – ${formatDate(isoToDate(item.target_date_end))}`
+  }
   if (item.target_date) return formatDate(isoToDate(item.target_date))
   if (result?.date) return `Lo antes posible → ${formatDate(result.date)}`
   return 'Lo antes posible'

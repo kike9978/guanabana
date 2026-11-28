@@ -21,7 +21,7 @@ export const MONEY_FIELDS: Partial<Record<StoreName, string[]>> = {
   budgets: ['limit_mxn'],
   settings: ['buffer_mxn', 'second_income_rule.travel_mxn'],
   projection_scenarios: ['amount', 'income_monthly', 'extra_expenses', 'daily_spend'],
-  plan_items: ['amount', 'bucket_draws[].amount'],
+  plan_items: ['amount', 'amount_min', 'bucket_draws[].amount'],
   planned_contributions: ['amount'],
 }
 

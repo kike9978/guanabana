@@ -1,6 +1,6 @@
 # Purchase plan: future expenses, uncertain wishes, and paying from apartados
 
-Status: Phases 1–2 done · 2026-11-28 · scope: Planear (¿Puedo comprarlo?, lista de deseos), Pagos fijos one-time bills, and Ya lo compré.
+Status: Phases 1–3 done · 2026-11-28 · scope: Planear (¿Puedo comprarlo?, lista de deseos), Pagos fijos one-time bills, and Ya lo compré.
 
 **Why.** Three places hold "money I'll spend on a future date": ¿Puedo comprarlo?, a deseo, and a **Una vez** bill in Pagos fijos. Each one is sound on its own, but the UI never says which to use. The quick check also gives the wrong answer for anything an apartado already covers. And a real purchase like the one below doesn't fit any of them cleanly.
 
@@ -47,7 +47,7 @@ Today `projectPurchase` (`src/lib/projection.ts:146`) checks only against Dispon
 
 ---
 
-## Phase 3: Ranges for amount and date on wishes (M–L)
+## Phase 3: Ranges for amount and date on wishes (M–L) ✅ Done
 
 The core of the flight case. Both fields are optional; a wish without them behaves exactly as today.
 
@@ -60,35 +60,37 @@ The core of the flight case. Both fields are optional; a wish without them behav
 | `amount_min` | Lower end of the price. `amount` stays the number the plan uses (the high end, to be cautious). Null = exact price. |
 | `target_date_end` | End of the window. `target_date` is its start. Null = one date. Only valid when `target_date` is set. |
 
-- [ ] Add `amount_min` to `plan_items` in `src/db/moneyFields.ts:24` so it's converted to centavos like `amount`.
-- [ ] Merge rule unchanged: match `uuid`, keep the newer `updated_at`. Older backups read both fields as null.
-- [ ] Update the `plan_items` row in `docs/PLAN.md` → Data.
+- [x] Add `amount_min` to `plan_items` in `src/db/moneyFields.ts:24` so it's converted to centavos like `amount`.
+- [x] Merge rule unchanged: match `uuid`, keep the newer `updated_at`. Older backups read both fields as null.
+- [x] Update the `plan_items` row in `docs/PLAN.md` → Data.
 
 ### Form (`ItemForm`)
 
-- [ ] Monto: a "Precio exacto / Entre" choice. **Entre** shows two amount fields (mínimo, máximo); validate mínimo < máximo.
-- [ ] Cuándo: add **Entre fechas** to "En una fecha / Lo antes posible", with two date fields; validate start ≤ end. The window is capped at `PLAN_MAX_MONTHS`.
-- [ ] Draws are validated against the maximum.
+- [x] Monto: a "Precio exacto / Entre" choice. **Entre** shows two amount fields (mínimo, máximo); validate mínimo < máximo.
+- [x] Cuándo: add **Entre fechas** to "En una fecha / Lo antes posible", with two date fields; validate start ≤ end. The window is capped at `PLAN_MAX_MONTHS`.
+- [x] Draws are validated against the maximum.
 
 ### Engine (`src/lib/plan.ts`)
 
-- [ ] **Placement:** a windowed wish is placed at its start date. Wishes below it see it there, which is the cautious choice (money leaves earliest, and apartados have contributed least).
-- [ ] **Window check:** for a windowed wish, also run `tryAt` on the start date, each projected payday inside the window, and the end date. `ItemResult` gets `window: { allFit: boolean; firstFit: Date | null }`. This is reporting only; it doesn't move the wish.
-- [ ] **Low price:** `ItemResult` gets `afterAtMin`, the lowest point if the wish costs `amount_min` (one extra `tryAt` with the amount swapped). Reporting only.
-- [ ] `whenLine` and the roster read "1 dic – 31 ene", and the amount reads "$20,000–25,000".
-- [ ] Status rules: `fits` if `allFit`, `tight` if it fits only part of the window, `short` if no date in the window fits.
+- [x] **Placement:** a windowed wish is placed at its start date. Wishes below it see it there, which is the cautious choice (money leaves earliest, and apartados have contributed least).
+- [x] **Window check:** for a windowed wish, also run `tryAt` on the start date, each projected payday inside the window, and the end date. `ItemResult` gets `window: { allFit: boolean; firstFit: Date | null }`. This is reporting only; it doesn't move the wish.
+- [x] **Low price:** `ItemResult` gets `afterAtMin`, the lowest point if the wish costs `amount_min` (one extra `tryAt` with the amount swapped). Reporting only.
+- [x] `whenLine` and the roster read "1 dic – 31 ene", and the amount reads "$20,000–25,000".
+- [x] Status rules: `fits` if `allFit`, `tight` if it fits only part of the window, `short` if no date in the window fits.
 
 ### Dossier
 
-- [ ] Window line: "Alcanza cualquier día entre el 1 dic y el 31 ene" / "Alcanza desde el 15 dic" / "No alcanza en esas fechas".
-- [ ] Price line: "Si cuesta $20,000, te quedarían $X en tu punto más bajo."
-- [ ] **Ya lo compré** prefills `amount` (the max), and the user types what they actually paid. Paying less than the max needs no special handling.
+- [x] Window line: "Alcanza cualquier día entre el 1 dic y el 31 ene" / "Alcanza desde el 15 dic" / "No alcanza en esas fechas".
+- [x] Price line: "Si cuesta $20,000, te quedarían $X en tu punto más bajo."
+- [x] **Ya lo compré** prefills `amount` (the max), and the user types what they actually paid. Paying less than the max needs no special handling.
 
 ### Other places that read `target_date`
 
-- [ ] Presupuesto (`src/lib/budgets.ts:115`): a windowed wish shows as "Planeado" in its start month only.
-- [ ] Tiempo with **Mostrar plan en Tiempo**: it follows placement (start date). The day reads "Vuelo · entre 1 dic y 31 ene".
-- [ ] ApartarForm: the target date is the window's start.
+- [x] Presupuesto (`src/lib/budgets.ts:115`): a windowed wish shows as "Planeado" in its start month only.
+- [x] Tiempo with **Mostrar plan en Tiempo**: it follows placement (start date). Tiempo shows the plan's effect per day, not wish names, so there is no per-day label to change.
+- [x] ApartarForm: the target date is the window's start.
+
+Built in `src/lib/plan.ts` (`windowEnd`, `priceMin`, `ItemResult.window`, `ItemResult.lowestAtMin`). The roster status reads "Desde el {fecha}" for a window that fits only from a later payday. The dossier's Costo row shows the maximum, which is what the plan uses.
 
 **Tests:**
 - Wish $20–25k, 1 Dec–31 Jan, drawing from Viajes, with a payday on 15 Dec that brings Viajes up to the max → `firstFit` = 15 Dec, `allFit` = false, status `tight`.

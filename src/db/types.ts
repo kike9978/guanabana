@@ -251,9 +251,14 @@ export type PlanPaymentMethod = 'bank' | 'cash' | 'credit_card'
 /** A wish on the plan. It projects only; the purchase is written by Ya lo compré. */
 export interface PlanItem extends BaseRecord {
   name: string
+  /** The price the plan uses. With a range it is the high end. */
   amount: number
-  /** Null means “lo antes posible”. */
+  /** Low end of a price range. Missing or null: the price is exact. */
+  amount_min?: number | null
+  /** Null means “lo antes posible”. With a window it is the window's first day. */
   target_date: string | null
+  /** Last day of a date window. Missing or null: one date. Only set with `target_date`. */
+  target_date_end?: string | null
   enabled: boolean
   sort_order: number
   payment_method: PlanPaymentMethod

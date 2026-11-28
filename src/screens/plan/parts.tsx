@@ -2,6 +2,7 @@ import { AmountField, FieldNote, SelectField } from '../../components/fields'
 import { Icon } from '../../components/Icon'
 import type { PlanItem } from '../../db/types'
 import type { MoneyData } from '../../db/useMoneyData'
+import { formatDate } from '../../lib/format'
 import { PLAN_ASAP_MONTHS, type ItemResult } from '../../lib/plan'
 import { money } from './shared'
 
@@ -15,7 +16,10 @@ export function StatusCell({ item, result }: { item: PlanItem; result: ItemResul
       </span>
     )
   }
-  if (result.status === 'tight') return <span className="text-amber">{result.drawCapped ? 'Apartado no alcanza' : 'Justo'}</span>
+  if (result.status === 'tight') {
+    if (result.window && !result.window.allFit && result.window.firstFit) return <span className="text-amber">{`Desde el ${formatDate(result.window.firstFit)}`}</span>
+    return <span className="text-amber">{result.drawCapped ? 'Apartado no alcanza' : 'Justo'}</span>
+  }
   return <span className="text-cyan">Alcanza</span>
 }
 
