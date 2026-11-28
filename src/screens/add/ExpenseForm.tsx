@@ -125,6 +125,11 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing, re
   }
 
   const activeCard = activeMethod === 'credit_card' ? data.cards.find((c) => c.uuid === activeSource) : undefined
+  // A wish bought with money from Ahorro apartados: those transfers stay as they were when the amount is edited.
+  const wishDraws = editing?.plan_item_id
+    ? data.transactions.filter((tx) => tx.type === 'transfer' && tx.plan_item_id === editing.plan_item_id)
+    : []
+  const wishDrawn = wishDraws.reduce((sum, tx) => sum + tx.amount, 0)
   const creditLeft = activeCard ? roundMoney(activeCard.limit - activeCard.current_balance + (editing?.cc_id === activeCard.uuid ? editing.amount : 0)) : 0
   const canMsi = Boolean(activeCard) && !prefill?.loan_installment_id && !linkedId && (parsedAmount === null || parsedAmount > 0)
   const months = canMsi ? Number(msiMonths) : MSI_NONE
@@ -296,6 +301,11 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing, re
       ) : activeMethod === 'credit_card' ? (
         <FieldNote>Con tarjeta tu banco no cambia. Sube la deuda y baja tu Disponible real.</FieldNote>
       ) : null}
+      {wishDrawn > 0 && parsedAmount !== null && parsedAmount !== editing?.amount && (
+        <FieldNote>
+          {`Esta compra trajo ${formatMoney(wishDrawn, 'MXN')} de tus apartados de ahorro. Cambiar el monto no cambia esas transferencias: si sobró o faltó, ajústalo en Ahorro o con una transferencia.`}
+        </FieldNote>
+      )}
       {installment ? (
         <InstallmentPaymentNote target={installment} amount={parsedAmount} mode={extraMode} onMode={setExtraMode} />
       ) : editing ? (

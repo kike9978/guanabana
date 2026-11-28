@@ -34,8 +34,10 @@ export interface LineWrite {
 interface LedgerChange {
   /** An edit that also takes back the savings-rule moves the income caused, so the rule can be applied again. */
   reverseRuleMoves?: boolean
-  /** Filled in by the ledger: rule transfers removed along with their income. */
+  /** Movements removed along with the main change (rule transfers of an income, payments of a deleted loan). */
   cascade?: Transaction[]
+  /** Movements stored again as given, with no balance effect: only their links change. */
+  relink?: Transaction[]
   remove?: Transaction
   put?: Transaction
   putMany?: Transaction[]
@@ -221,7 +223,12 @@ async function applyLedger(requested: LedgerChange): Promise<void> {
       return
     }
     const undoingRule = resolved.remove?.type === 'income' && (!resolved.put || resolved.reverseRuleMoves)
-    const change = undoingRule ? { ...resolved, cascade: await ruleTransfers(tx, resolved.remove!) } : resolved
+    // Cascaded rows are re-read, so balances reverse what is actually stored; one already gone is skipped.
+    const stored = await Promise.all(
+      (resolved.cascade ?? []).map((row) => settle(tx.objectStore('transactions').get(row.uuid)) as Promise<Transaction | undefined>),
+    )
+    const cascade = [...stored.filter((row): row is Transaction => row !== undefined), ...(undoingRule ? await ruleTransfers(tx, resolved.remove!) : [])]
+    const change = { ...resolved, cascade }
     const effects = netEffects(change)
     for (const effect of effects.values()) {
       const delta = roundMoney(effect.delta)
@@ -238,6 +245,10 @@ async function applyLedger(requested: LedgerChange): Promise<void> {
     else if (change.remove && change.reverseRuleMoves) await reverseLinkedMoves(tx, change.remove, 'rules')
     if (change.remove && change.remove.uuid !== change.put?.uuid) transactions.delete(change.remove.uuid)
     for (const record of change.cascade ?? []) transactions.delete(record.uuid)
+    for (const record of change.relink ?? []) {
+      const current = (await settle(transactions.get(record.uuid))) as Transaction | undefined
+      if (current) transactions.put({ ...current, loan_installment_id: record.loan_installment_id ?? null, loan_extra_id: record.loan_extra_id ?? null, updated_at: now })
+    }
     if (change.put) transactions.put(change.put)
     for (const record of change.putMany ?? []) transactions.put(record)
     if (change.loan) tx.objectStore('loans').put(change.loan)
@@ -407,8 +418,22 @@ export function recordLoan(loan: Loan, installments: LoanInstallment[], disburse
 }
 
 /** Deletes a loan and its schedule. With `disbursement`, that expense goes too and its balance comes back. */
-export function removeLoan(loan: Loan, installmentIds: string[], disbursement?: Transaction): Promise<void> {
-  return applyLedger({ dropLoan: { loanId: loan.uuid, installmentIds }, remove: disbursement })
+/**
+ * Deletes a loan and its schedule. With `disbursement`, that expense goes too and its balance comes back. Its payments
+ * are either deleted (their money comes back) or kept as plain movements with the loan links cleared.
+ */
+export function removeLoan(
+  loan: Loan,
+  installmentIds: string[],
+  disbursement?: Transaction,
+  payments: { action: 'delete' | 'keep'; rows: Transaction[] } = { action: 'keep', rows: [] },
+): Promise<void> {
+  return applyLedger({
+    dropLoan: { loanId: loan.uuid, installmentIds },
+    remove: disbursement,
+    cascade: payments.action === 'delete' ? payments.rows : [],
+    relink: payments.action === 'keep' ? payments.rows.map((row) => ({ ...row, loan_installment_id: null, loan_extra_id: null })) : [],
+  })
 }
 
 export function recordWithBucketMoves(record: Transaction, bucketMoves: BucketMove[]): Promise<void> {

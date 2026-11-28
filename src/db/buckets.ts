@@ -1,7 +1,6 @@
 import { fijarInAccountSplit, ruleTransferTarget } from '../lib/buckets'
 import { todayIso } from '../lib/dates'
 import { roundMoney } from '../lib/money'
-import { reconcileBalance } from './accounts'
 import { newRecord, putMany, writeAcross } from './db'
 import { draftTransaction, recordManyWithBucketMoves, recordWithBucketMoves, type LedgerBatch } from './ledger'
 import type { Account, BucketMove, BucketMoveSource, SavingsBucket, Settings, Transaction } from './types'
@@ -225,10 +224,13 @@ export async function applyIncomeRule(fields: {
   reconcile: { account: Account; actual: number } | null
   moves: RuleMove[]
 }): Promise<void> {
-  if (fields.reconcile) await reconcileBalance({ account: fields.reconcile.account }, fields.reconcile.actual)
-  const moves = fields.moves.filter((move) => move.amount > 0)
-  if (moves.length === 0) return
   const date = todayIso()
+  // The balance correction is saved in the same write, so a failure never leaves it applied without the rule.
+  const gap = fields.reconcile ? roundMoney(fields.reconcile.actual - fields.reconcile.account.current_balance) : 0
+  const adjustment = fields.reconcile && gap !== 0
+    ? draftTransaction({ type: 'adjustment', amount: gap, date, account_id: fields.reconcile.account.uuid })
+    : null
+  const moves = fields.moves.filter((move) => move.amount > 0)
   const transfers: Transaction[] = []
   const rows = moves.map((move) => {
     const target = ruleTransferTarget(move.bucket, fields.incomeAccount, fields.accounts)
@@ -254,8 +256,9 @@ export async function applyIncomeRule(fields: {
       tx_id: transfer?.uuid ?? null,
     })
   })
-  if (transfers.length === 0) await putMany('bucket_moves', rows)
-  else await recordManyWithBucketMoves(transfers, rows)
+  const records = adjustment ? [adjustment, ...transfers] : transfers
+  if (records.length === 0 && rows.length === 0) return
+  await recordManyWithBucketMoves(records, rows)
 }
 
 export async function updateBucket(

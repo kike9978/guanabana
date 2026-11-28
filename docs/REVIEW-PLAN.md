@@ -136,3 +136,14 @@ Still five tabs plus Agregar, so the command bar doesn't change. Rename "Proyecc
 4. **Phase 4 — Guidance (P7, P8).** ✅ Done. Para empezar checklist on Inicio, “guardado · Deshacer” after each form save, and search, account and category filters with month groups in Movimientos.
 
 Each phase ends with `bun run check` and a run-through on a phone-sized viewport of these flows: first run, payday with rules, paying a card, paying a bill, logging a refund, and planning a purchase.
+
+---
+
+## Follow-ups after the plan (done)
+
+- Undo for installment payments and card payments saved with apartado money; Día de ingreso in Crear; the first rule subtracts bills still unpaid from before the income and issued invoices; month-header spacing in Movimientos.
+- A savings rule and its balance correction are one write, so a failure never leaves the correction alone.
+- Editing the amount of a wish bought with Ahorro apartados says the transfers stay as they were. Purchases that drew from apartados in bank or cash were already delete-only.
+- Deleting a loan with payments asks: keep them as plain movements (loan links cleared, balances unchanged) or delete them (their money returns).
+- "Apartado este periodo" no longer counts deposits that were later reversed.
+- Removed the unused `cardEventsInMonth`.

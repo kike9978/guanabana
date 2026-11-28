@@ -4,7 +4,7 @@ import { closeDb, DB_VERSION, getAll, newRecord, openDb, putMany } from './db'
 import { deleteTransaction, draftTransaction, onSaved, type SavedEvent, recordLoan, recordTransaction, recordWithBucketMoves, saveTransaction } from './ledger'
 import { ruleMoves } from '../lib/incomeRules'
 import { applyIncomeRule } from './buckets'
-import { payInstallment } from './commitments'
+import { deleteLoan, loanPaymentRows, payInstallment } from './commitments'
 import { summarizeLoan } from '../lib/loans'
 import type { Account, BucketMove, SavingsBucket, Item, Loan, LoanInstallment, Transaction, TransactionLine } from './types'
 
@@ -256,6 +256,53 @@ describe('indexed ledger lookups', () => {
     } finally {
       stop()
     }
+  })
+
+  test('a savings rule and its balance correction are saved together, or not at all', async () => {
+    const account = await bank()
+    const missing = newRecord<Account>({ name: 'Inversión', type: 'savings', currency: 'MXN', current_balance: 0, opening_balance: 0, balance_date: '2026-01-01' })
+    const retiro = newRecord<SavingsBucket>({ name: 'Retiro', rule_type: 'retirement', target: null, account_id: missing.uuid })
+    const viajes = newRecord<SavingsBucket>({ name: 'Viajes', rule_type: 'travel', target: null, account_id: null })
+    const rule = (moves: { bucket: SavingsBucket; amount: number; reason: string }[]) =>
+      applyIncomeRule({ source: 'second_income', incomeTxId: 'income', incomeAccount: account, accounts: [account, missing], reconcile: { account, actual: 1200 }, moves })
+
+    // The savings account was never stored, so the transfer fails and the correction must not stay behind.
+    await expect(rule([{ bucket: retiro, amount: 100, reason: 'Retiro' }])).rejects.toThrow()
+    expect([(await getAll<Account>('accounts'))[0].current_balance, (await getAll<Transaction>('transactions')).length]).toEqual([1000, 0])
+
+    await rule([{ bucket: viajes, amount: 300, reason: 'Viajes' }])
+    expect((await getAll<Account>('accounts'))[0].current_balance).toBe(1200)
+    expect((await getAll<Transaction>('transactions')).map((row) => [row.type, row.amount])).toEqual([['adjustment', 200]])
+    expect((await getAll<BucketMove>('bucket_moves')).map((row) => row.amount)).toEqual([300])
+  })
+
+  test('deleting a loan keeps its payments unlinked, or deletes them and returns the money', async () => {
+    const account = await bank()
+    const makeLoan = async () => {
+      const loan = newRecord<Loan>({
+        name: 'Tío', direction: 'borrowed', lender_label: 'Tío', principal: 400, currency: 'MXN', interest: 'none', rate_annual: null,
+        installment_amount: 200, frequency: 'monthly', first_due_date: '2026-02-01', installment_count: 2, pay_from_account_id: account.uuid, status: 'active',
+      })
+      const rows = ['2026-02-01', '2026-03-01'].map((due_date) =>
+        newRecord<LoanInstallment>({ loan_id: loan.uuid, due_date, amount: 200, principal_part: 200, interest_part: 0, status: 'scheduled' }))
+      await recordLoan(loan, rows)
+      await recordTransaction(draftTransaction({ type: 'expense', amount: 200, date: '2026-02-01', account_id: account.uuid, loan_installment_id: rows[0].uuid }))
+      return loan
+    }
+    const state = async () => ({ installments: await getAll<LoanInstallment>('loan_installments'), transactions: await getAll<Transaction>('transactions') })
+    const balance = async () => (await getAll<Account>('accounts'))[0].current_balance
+
+    const kept = await makeLoan()
+    let now = await state()
+    await deleteLoan(kept, now.installments, undefined, { action: 'keep', rows: loanPaymentRows(kept, now.installments, now.transactions) })
+    now = await state()
+    expect([await balance(), now.transactions.length, now.transactions[0].loan_installment_id, now.installments.length]).toEqual([800, 1, null, 0])
+
+    const dropped = await makeLoan()
+    now = await state()
+    await deleteLoan(dropped, now.installments, undefined, { action: 'delete', rows: loanPaymentRows(dropped, now.installments, now.transactions) })
+    now = await state()
+    expect([await balance(), now.transactions.length]).toEqual([800, 1])
   })
 
   test('paying the last installment marks the loan paid, and undoing it reopens it', async () => {

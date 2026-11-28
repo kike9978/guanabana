@@ -139,8 +139,10 @@ export function setAsideThisCycle(bucket: SavingsBucket, moves: BucketMove[], re
   const since = incomeCycle(recurring, today).start
   const from = dateToIso(since)
   const cycleMoves = moves.filter((move) => move.bucket_id === bucket.uuid && move.date >= from)
+  // A move later taken back (deleted income or transfer, undo, corrected rule) never counts as set aside.
+  const reversed = new Set(moves.filter((move) => move.bucket_id === bucket.uuid && move.reverses_id).map((move) => move.reverses_id))
   const amount = cycleMoves
-    .filter((move) => move.amount > 0 && move.source !== 'bucket_transfer' && move.source !== 'opening' && !move.reverses_id)
+    .filter((move) => move.amount > 0 && move.source !== 'bucket_transfer' && move.source !== 'opening' && !move.reverses_id && !reversed.has(move.uuid))
     .reduce((sum, move) => sum + move.amount, 0)
   const startBalance = bucketBalance(bucket, moves) - cycleMoves.reduce((sum, move) => sum + move.amount, 0)
   const dayBefore = new Date(since.getFullYear(), since.getMonth(), since.getDate() - 1, 12)

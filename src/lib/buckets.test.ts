@@ -201,6 +201,13 @@ describe('target pace', () => {
     expect(result.required).toBe(1517)
   })
 
+  test('a deposit taken back later does not count as set aside', () => {
+    const move = (uuid: string, amount: number, date: string, extra = {}) =>
+      ({ uuid, updated_at: '', bucket_id: 'car', amount, date, reason: '', source: 'second_income', ...extra }) as BucketMove
+    const moves = [move('a', 500, '2026-09-15'), move('b', 400, '2026-09-16'), move('rb', -400, '2026-09-18', { reverses_id: 'b' })]
+    expect(setAsideThisCycle(car, moves, paydays, today).amount).toBe(500)
+  })
+
   test('no target or no date means no pace', () => {
     expect(targetPace({ ...car, target_date: null }, 0, paydays, today)).toBeNull()
     expect(targetPace({ ...car, target: null }, 0, paydays, today)).toBeNull()

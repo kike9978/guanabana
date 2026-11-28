@@ -104,9 +104,20 @@ export async function recordExtraPayment(
 }
 
 /** Keeps the lending movement unless `disbursement` is passed; then it is deleted and its balance comes back. */
-export async function deleteLoan(loan: Loan, installments: LoanInstallment[], disbursement?: Transaction): Promise<void> {
+/** Movements that paid or collected this loan: installment payments and abonos. */
+export function loanPaymentRows(loan: Loan, installments: LoanInstallment[], transactions: Transaction[]): Transaction[] {
+  const rows = new Set(installments.filter((row) => row.loan_id === loan.uuid).map((row) => row.uuid))
+  return transactions.filter((tx) => tx.loan_extra_id === loan.uuid || (tx.loan_installment_id && rows.has(tx.loan_installment_id)))
+}
+
+export async function deleteLoan(
+  loan: Loan,
+  installments: LoanInstallment[],
+  disbursement?: Transaction,
+  payments: { action: 'delete' | 'keep'; rows: Transaction[] } = { action: 'keep', rows: [] },
+): Promise<void> {
   const rows = installments.filter((row) => row.loan_id === loan.uuid).map((row) => row.uuid)
-  await removeLoan(loan, rows, disbursement)
+  await removeLoan(loan, rows, disbursement, payments)
 }
 
 export type LoanDetails = Pick<Loan, 'name' | 'lender_label' | 'pay_from_account_id'>

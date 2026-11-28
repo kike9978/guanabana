@@ -2,15 +2,17 @@ import { useMemo, useState } from 'react'
 import { reportError, SAVE_FAILED } from '../app/errors'
 import { useDossierSheet, useScrollIntoView } from '../components/mobile'
 import type { AddPrefill, AddType } from '../app/navigation'
+import { ChoiceField } from '../components/fields'
 import { FooterHint, Panel, StatBar } from '../components/hud'
 import { StageHeader } from '../components/StageHeader'
-import { deleteLoan, setLoanStatus } from '../db/commitments'
+import { deleteLoan, loanPaymentRows, setLoanStatus } from '../db/commitments'
 import type { Loan } from '../db/types'
 import { useMoneyData, type MoneyData } from '../db/useMoneyData'
 import { isoToDate, todayIso } from '../lib/dates'
 import { formatAmount, formatDate, formatMoney } from '../lib/format'
 import { extraPayments, isInstallmentPaid, isUnscheduled, loanRows, paidInstallmentIds, summarizeLoan } from '../lib/loans'
 import { loanSeries, openRows } from '../lib/loanTimeline'
+import { roundMoney } from '../lib/money'
 import { habitualDailySpend } from '../lib/projection'
 import { ExtraPaymentForm } from './loans/ExtraPaymentForm'
 import { PayoffPanel, SeriesTable } from './loans/PayoffPanel'
@@ -42,6 +44,11 @@ function LoanDossier({
   const writtenOff = loan.status === 'written_off'
   const paidOff = loan.status === 'paid'
   const handedOver = data.transactions.find((tx) => tx.loan_id === loan.uuid)
+  const payments = loanPaymentRows(loan, data.installments, data.transactions)
+  const paymentsTotal = roundMoney(payments.reduce((sum, tx) => sum + tx.amount, 0))
+  const [paymentAction, setPaymentAction] = useState<'keep' | 'delete'>('keep')
+  const remove = (disbursement?: typeof handedOver) =>
+    deleteLoan(loan, data.installments, disbursement, { action: paymentAction, rows: payments })
   const open = rows.filter((row) => !isInstallmentPaid(row, paid))
   const openTotal = open.reduce((sum, row) => sum + row.amount, 0)
   const unscheduled = isUnscheduled(loan)
@@ -141,26 +148,37 @@ function LoanDossier({
               <span className="mono">{money(summary.next.amount)}</span>
             </div>
           )}
+          {confirming === 'delete' && payments.length > 0 && (
+            <ChoiceField
+              label={`${payments.length === 1 ? 'Su pago registrado' : `Sus ${payments.length} pagos registrados`} (${money(paymentsTotal)})`}
+              value={paymentAction}
+              onChange={setPaymentAction}
+              options={[
+                { value: 'keep', label: 'Conservar como movimientos' },
+                { value: 'delete', label: 'Eliminarlos también' },
+              ]}
+            />
+          )}
           <div className="verb-row">
             {confirming === 'delete' ? (
               <>
                 {handedOver ? (
                   <>
-                    <button type="button" className="verb-button verb-danger" onClick={() => void act(() => deleteLoan(loan, data.installments), onClose)}>
+                    <button type="button" className="verb-button verb-danger" onClick={() => void act(() => remove(), onClose)}>
                       <span className="key-glyph">X</span>
                       Conservar movimiento
                     </button>
                     <button
                       type="button"
                       className="verb-button verb-danger"
-                      onClick={() => void act(() => deleteLoan(loan, data.installments, handedOver), onClose)}
+                      onClick={() => void act(() => remove(handedOver), onClose)}
                     >
                       <span className="key-glyph">Y</span>
                       Eliminar también el movimiento
                     </button>
                   </>
                 ) : (
-                  <button type="button" className="verb-button verb-danger" onClick={() => void act(() => deleteLoan(loan, data.installments), onClose)}>
+                  <button type="button" className="verb-button verb-danger" onClick={() => void act(() => remove(), onClose)}>
                     <span className="key-glyph">X</span>
                     Confirmar eliminar
                   </button>
@@ -216,7 +234,11 @@ function LoanDossier({
             <FooterHint>
               {handedOver
                 ? `Eliminar quita el préstamo y su calendario. El movimiento de ${money(handedOver.amount)} que prestaste puede quedarse en Movimientos, o eliminarse y regresar a ${data.accounts.find((a) => a.uuid === handedOver.account_id)?.name ?? 'su cuenta'}.`
-                : 'Eliminar quita el préstamo y su calendario. Los pagos ya registrados se quedan en Movimientos.'}
+                : 'Eliminar quita el préstamo y su calendario.'}
+              {payments.length > 0 &&
+                (paymentAction === 'keep'
+                  ? ` Sus pagos se quedan en Movimientos como ${borrowed ? 'gastos' : 'ingresos'} normales, sin préstamo, y los saldos no cambian.`
+                  : ` Sus pagos se eliminan y ${money(paymentsTotal)} ${borrowed ? 'regresan a' : 'salen de'} sus cuentas.`)}
             </FooterHint>
           )}
           {confirming === 'write_off' && (
