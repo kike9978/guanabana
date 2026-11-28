@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import type { AddPrefill } from '../app/navigation'
 import { FieldError, FieldNote, RangeField } from '../components/fields'
 import { FooterHint, GradeCard, Panel } from '../components/hud'
 import { useDossierSheet, useScrollIntoView } from '../components/mobile'
@@ -17,7 +18,8 @@ import { ItemForm } from './plan/ItemForm'
 import { StatusCell } from './plan/parts'
 import { DAILY_STEP, EXTRA_STEP, fundingLine, INCOME_STEP, money, NEW_ITEM, planTone, whenLine } from './plan/shared'
 
-export function Plan({ data, header }: { data: MoneyData; header: ReactNode }) {
+/** `wish` (from Gasto or a one-time bill) opens the new-wish form with those values. */
+export function Plan({ data, header, wish }: { data: MoneyData; header: ReactNode; wish?: AddPrefill }) {
   const today = new Date()
   const items = useRecords<PlanItem>('plan_items') ?? []
   const contributions = useRecords<PlannedContribution>('planned_contributions') ?? []
@@ -28,7 +30,7 @@ export function Plan({ data, header }: { data: MoneyData; header: ReactNode }) {
   const [dailySpend, setDailySpend] = useState(Math.round(habit.perDay / DAILY_STEP) * DAILY_STEP)
   const [extra, setExtra] = useState(0)
   const [scenario, setScenario] = useState<IncomeScenarioId>('base')
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(wish ? NEW_ITEM : null)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const dossierRef = useDossierSheet(selected, () => setSelected(null))
@@ -168,7 +170,7 @@ export function Plan({ data, header }: { data: MoneyData; header: ReactNode }) {
                 onChange={setIncomeMonthly}
               />
             ) : (
-              <FieldNote>Sin montos en tus días de ingreso, el plan no suma ingresos futuros. Agrégalos en Pagos fijos.</FieldNote>
+              <FieldNote>Sin montos en tus días de ingreso, el plan no suma ingresos futuros. Agrégalos en Pagos programados.</FieldNote>
             )}
             <RangeField
               label="Gasto diario habitual"
@@ -201,6 +203,7 @@ export function Plan({ data, header }: { data: MoneyData; header: ReactNode }) {
                 key={selectedItem?.uuid ?? NEW_ITEM}
                 data={data}
                 item={creating ? null : selectedItem}
+                draft={creating ? wish : undefined}
                 items={items}
                 onDone={(uuid) => {
                   setEditing(false)

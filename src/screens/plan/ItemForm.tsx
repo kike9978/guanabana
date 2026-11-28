@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { AmountField, ChoiceField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../../components/fields'
+import type { AddPrefill } from '../../app/navigation'
 import { selectable } from '../../db/accounts'
 import { addPlanItem, updatePlanItem, type PlanItemFields } from '../../db/plan'
 import type { BucketDraw, PlanItem } from '../../db/types'
@@ -12,14 +13,28 @@ import { moneyInput, parseMoney } from '../../lib/parseAmount'
 import { DrawLines } from './parts'
 import { money, MSI_NONE } from './shared'
 
-export function ItemForm({ data, item, items, onDone }: { data: MoneyData; item: PlanItem | null; items: PlanItem[]; onDone: (uuid: string | null) => void }) {
-  const [name, setName] = useState(item?.name ?? '')
-  const [amount, setAmount] = useState(item ? moneyInput(item.amount) : '')
+export function ItemForm({
+  data,
+  item,
+  items,
+  draft,
+  onDone,
+}: {
+  data: MoneyData
+  item: PlanItem | null
+  items: PlanItem[]
+  /** Values for a new wish, from Gasto or a one-time bill. Ignored when editing. */
+  draft?: AddPrefill
+  onDone: (uuid: string | null) => void
+}) {
+  const start = item ? undefined : draft
+  const [name, setName] = useState(item?.name ?? start?.notes ?? '')
+  const [amount, setAmount] = useState(item ? moneyInput(item.amount) : start?.amount !== undefined ? moneyInput(start.amount) : '')
   const [when, setWhen] = useState<'date' | 'asap'>(item && !item.target_date ? 'asap' : 'date')
-  const [date, setDate] = useState(item?.target_date ?? todayIso())
-  const [cardId, setCardId] = useState(item?.payment_method === 'credit_card' ? (item.card_id ?? '') : '')
+  const [date, setDate] = useState(item?.target_date ?? (start?.date && start.date > todayIso() ? start.date : todayIso()))
+  const [cardId, setCardId] = useState(item?.payment_method === 'credit_card' ? (item.card_id ?? '') : (start?.cc_id ?? ''))
   const [msiMonths, setMsiMonths] = useState(item?.msi_months ?? MSI_NONE)
-  const [categoryId, setCategoryId] = useState(item?.category_id ?? '')
+  const [categoryId, setCategoryId] = useState(item?.category_id ?? start?.category_id ?? '')
   const [draws, setDraws] = useState((item?.bucket_draws ?? []).map((d) => ({ bucket_id: d.bucket_id, amount: moneyInput(d.amount) })))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)

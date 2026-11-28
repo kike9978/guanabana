@@ -1,3 +1,4 @@
+import type { AddPrefill } from '../../app/navigation'
 import { useState, type FormEvent } from 'react'
 import { AmountField, ChoiceField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../../components/fields'
 import { selectable } from '../../db/accounts'
@@ -47,7 +48,7 @@ const METHOD_FOR_ACCOUNT: Record<AccountType, PaymentMethod | null> = {
  * Gasto, or with `refund` a Reembolso: the user types a positive amount and it is saved as a negative expense, which
  * lowers card debt or returns money to the account without counting as income. Editing a refund opens in this mode.
  */
-export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing, refundMode = false }: AddFormProps & { refundMode?: boolean }) {
+export function ExpenseForm({ data, onDone, onNext, onOpenAccounts, onPlanWish, prefill, editing, refundMode = false }: AddFormProps & { refundMode?: boolean }) {
   const isRefund = refundMode || (editing !== undefined && editing.amount < 0)
   const [amount, setAmount] = useState(prefill?.amount !== undefined ? moneyInput(isRefund ? Math.abs(prefill.amount) : prefill.amount) : '')
   const [method, setMethod] = useState<PaymentMethod | null>(null)
@@ -99,6 +100,13 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing, re
 
   // A bill typed by hand can settle its scheduled occurrence, so it is not reserved and spent twice. Never preselected.
   const fixedLink = Boolean(prefill?.loan_installment_id || (prefill?.recurring_id && !editing) || editing?.loan_id || editing?.plan_item_id)
+  /** What "¿Es un gasto futuro?" carries to a deseo or a one-time bill: no date, since this form only takes past dates. */
+  const futureDraft = (): AddPrefill => ({
+    amount: parsedAmount !== null && parsedAmount > 0 ? parsedAmount : undefined,
+    notes: notes.trim() || undefined,
+    category_id: activeCategory ?? null,
+    ...(activeMethod === 'credit_card' ? { cc_id: activeSource ?? null } : { account_id: activeSource ?? null }),
+  })
   const billMatches = fixedLink || parsedAmount === null || parsedAmount <= 0
     ? []
     : scheduledBillMatches(data.recurring, data.transactions, date, parsedAmount, data.overrides, editing?.uuid)
@@ -246,9 +254,26 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing, re
         <CategoryPicker categories={data.categories} kind="expense" value={activeCategory} onChange={setCategoryId} keep={[prefill?.category_id]} />
       )}
       <TextField label="Fecha" type="date" value={date} onChange={setDate} max={todayIso()} mono />
+      {!editing && !isRefund && !fixedLink && (onPlanWish || onNext) && (
+        <>
+          <FieldNote>¿Es un gasto futuro? Aquí solo se registra lo que ya pasó. Planéalo como deseo, o como pago único si es una factura que debes.</FieldNote>
+          <div className="panel-verbs">
+            {onPlanWish && (
+              <button type="button" className="panel-verb" onClick={() => onPlanWish(futureDraft())}>
+                Deseo en Planear
+              </button>
+            )}
+            {onNext && (
+              <button type="button" className="panel-verb" onClick={() => onNext('recurring', futureDraft())}>
+                Pago único
+              </button>
+            )}
+          </div>
+        </>
+      )}
       {billMatches.length > 0 && (
         <>
-          <SelectField label="¿Es un pago fijo?" value={activeLink} onChange={chooseLink} options={linkOptions} />
+          <SelectField label="¿Es un pago programado?" value={activeLink} onChange={chooseLink} options={linkOptions} />
           {linkedMatch ? (
             <FieldNote>
               {`Así ${linkedMatch.item.name} del ${formatDate(isoToDate(linkedMatch.occurrence))} deja de apartarse y no se cuenta dos veces.`}
@@ -257,7 +282,7 @@ export function ExpenseForm({ data, onDone, onOpenAccounts, prefill, editing, re
                 : ''}
             </FieldNote>
           ) : (
-            <FieldNote>Si este gasto paga uno de tus pagos fijos, elígelo para no contarlo dos veces.</FieldNote>
+            <FieldNote>Si este gasto paga uno de tus pagos programados, elígelo para no contarlo dos veces.</FieldNote>
           )}
         </>
       )}

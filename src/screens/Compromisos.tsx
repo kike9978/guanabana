@@ -6,8 +6,10 @@ import { FooterHint, Panel } from '../components/hud'
 import { StageHeader } from '../components/StageHeader'
 import { isLiquid, selectable } from '../db/accounts'
 import { createRecurring, deleteRecurring, updateRecurring } from '../db/commitments'
+import type { AddPrefill } from '../app/navigation'
 import type { RecurringItem, Transaction } from '../db/types'
 import { useMoneyData, type MoneyData } from '../db/useMoneyData'
+import { bucketBalance } from '../lib/buckets'
 import { moneySnapshot } from '../lib/snapshot'
 import { billCommitments, incomeCycle, invoiceCommitments, isMainIncome, itemOccurrences, nextOccurrences, repeatOf, sumCommitments } from '../lib/cycle'
 import { dateToIso, isoToDate, todayIso } from '../lib/dates'
@@ -43,8 +45,8 @@ const COPY: Record<Kind, { title: string; add: string; empty: string; namePlaceh
     amountLabel: 'Monto estimado (MXN, opcional)',
   },
   bill: {
-    title: 'Pagos fijos',
-    add: '+ Pago fijo',
+    title: 'Pagos programados',
+    add: '+ Pago programado',
     empty: 'Agrega renta, servicios o suscripciones. Se apartan de tu Disponible real antes de tu próximo ingreso.',
     namePlaceholder: 'Ej. Renta',
     amountLabel: 'Monto (MXN)',
@@ -60,27 +62,54 @@ function unrecordedBefore(item: RecurringItem, transactions: Transaction[], from
     .filter((occurrence) => occurrence >= item.start_date && !recorded.has(occurrence))
 }
 
-export function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: MoneyData; item?: RecurringItem; onDone: () => void }) {
+/**
+ * `prefill` comes from Gasto's "¿Es un gasto futuro?" and opens a one-time bill. `onPlanWish` sends the same draft to
+ * Planear as a deseo; without it (inside Pagos programados) the apartado note has no button.
+ */
+export function RecurringForm({
+  kind,
+  data,
+  item,
+  prefill,
+  onDone,
+  onPlanWish,
+}: {
+  kind: Kind
+  data: MoneyData
+  item?: RecurringItem
+  prefill?: AddPrefill
+  onDone: () => void
+  onPlanWish?: (prefill: AddPrefill) => void
+}) {
   const today = new Date()
   const todayKey = todayIso()
   const itemKey = item ? repeatKey(item) : null
   const itemWeekday = item && repeatOf(item).frequency === 'weekly' ? weekdayOf(item) : null
-  const [name, setName] = useState(item?.name ?? '')
-  const [amount, setAmount] = useState(item?.amount != null ? moneyInput(item.amount) : '')
-  const [repeat, setRepeat] = useState<RepeatKey>(itemKey ?? 'm1')
+  const [name, setName] = useState(item?.name ?? prefill?.notes ?? '')
+  const [amount, setAmount] = useState(item?.amount != null ? moneyInput(item.amount) : prefill?.amount !== undefined ? moneyInput(prefill.amount) : '')
+  const [repeat, setRepeat] = useState<RepeatKey>(itemKey ?? (prefill && kind === 'bill' ? 'once' : 'm1'))
   const [weekday, setWeekday] = useState(String(itemWeekday ?? DEFAULT_WEEKDAY))
   const [day, setDay] = useState(item && item.frequency !== 'once' ? String(item.due_day) : '')
   const [issuedOn, setIssuedOn] = useState(item?.issued_on ?? todayKey)
   const [dueOn, setDueOn] = useState(item?.frequency === 'once' ? item.start_date : '')
   const [start, setStart] = useState<string | null>(null)
-  const [sourceId, setSourceId] = useState<string | null>(item?.cc_id ?? item?.account_id ?? null)
-  const [categoryId, setCategoryId] = useState<string | null>(item?.category_id ?? null)
+  const [sourceId, setSourceId] = useState<string | null>(item?.cc_id ?? item?.account_id ?? prefill?.cc_id ?? prefill?.account_id ?? null)
+  const [categoryId, setCategoryId] = useState<string | null>(item?.category_id ?? prefill?.category_id ?? null)
   const [letGo, setLetGo] = useState(false)
   const mainCount = data.recurring.filter((row) => isMainIncome(row) && row.uuid !== item?.uuid).length
   const [isMain, setIsMain] = useState<'yes' | 'no'>((item ? item.is_main !== false : mainCount < 2) ? 'yes' : 'no')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const copy = COPY[kind]
+  // A one-time bill for money an apartado already holds would be set aside twice.
+  const hasApartados = kind === 'bill' && data.buckets.some((bucket) => !bucket.archived && bucketBalance(bucket, data.bucketMoves) > 0)
+  const wishDraft = (): AddPrefill => ({
+    notes: name.trim() || undefined,
+    amount: parseMoney(amount) ?? undefined,
+    date: dueOn || undefined,
+    category_id: categoryId,
+    cc_id: data.cards.some((c) => c.uuid === sourceId) ? sourceId : null,
+  })
 
   const accountOptions = [
     { value: '', label: 'Sin cuenta fija' },
@@ -171,9 +200,9 @@ export function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: 
     event.preventDefault()
     const value = amount.trim() === '' ? null : parseMoney(amount)
     if (!name.trim()) return setError('Ponle un nombre.')
-    if (once && !issuedOn) return setError('Elige el día en que la generaste.')
+    if (once && !issuedOn) return setError('Elige desde cuándo se aparta.')
     if (once && !dueOn) return setError('Elige la fecha límite.')
-    if (once && dueOn < issuedOn) return setError('La fecha límite no puede ser anterior al día en que la generaste.')
+    if (once && dueOn < issuedOn) return setError('La fecha límite no puede ser antes del día en que empieza a apartarse.')
     if (!once && !weekly && dueDay === null) return setError('El día va del 1 al 31.')
     if (kind === 'bill' && (value === null || value <= 0)) return setError('Escribe el monto del pago.')
     if (amount.trim() !== '' && value === null) return setError('Revisa el monto.')
@@ -220,7 +249,7 @@ export function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: 
       </div>
       {once && (
         <div className="field-row">
-          <TextField label="Generado el" type="date" value={issuedOn} onChange={setIssuedOn} mono />
+          <TextField label="Apartar desde" type="date" value={issuedOn} onChange={setIssuedOn} mono />
           <TextField label="Fecha límite" type="date" value={dueOn} onChange={setDueOn} mono />
         </div>
       )}
@@ -240,6 +269,16 @@ export function RecurringForm({ kind, data, item, onDone }: { kind: Kind; data: 
         </FieldNote>
       ) : (
         preview.length > 0 && <FieldNote>{`Próximas: ${preview.map((date) => formatDate(date)).join(' · ')}`}</FieldNote>
+      )}
+      {once && !item && hasApartados && (
+        <>
+          <FieldNote>¿Ya tienes un apartado para esto? Mejor agrégalo como deseo en Planear y úsalo; así no se aparta dos veces.</FieldNote>
+          {onPlanWish && (
+            <button type="button" className="panel-verb" onClick={() => onPlanWish(wishDraft())}>
+              Agregar como deseo
+            </button>
+          )}
+        </>
       )}
       <AmountField label={copy.amountLabel} value={amount} onChange={setAmount} />
       <SelectField label={kind === 'income' ? 'Llega a' : 'Se paga desde'} value={activeSource ?? ''} onChange={setSourceId} options={accountOptions} />
@@ -398,10 +437,10 @@ export function Compromisos() {
   return (
     <div className="stage-grid stage-grid--single">
       <div className="stage-main">
-        <StageHeader title="Ingresos y pagos fijos" />
+        <StageHeader title="Ingresos y pagos programados" />
         <RecurringPanel kind="income" data={data} />
         <RecurringPanel kind="bill" data={data} />
-        <FooterHint>Quitar un pago fijo no borra los pagos que ya registraste.</FooterHint>
+        <FooterHint>Quitar un pago programado no borra los pagos que ya registraste.</FooterHint>
       </div>
     </div>
   )

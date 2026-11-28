@@ -7,6 +7,8 @@ export interface AddFormProps {
   onDone: () => void
   onNext?: (type: AddType, prefill: AddPrefill) => void
   onOpenAccounts: () => void
+  /** Opens Planear with a new wish filled in from this form. */
+  onPlanWish?: (prefill: AddPrefill) => void
   prefill?: AddPrefill
   editing?: Transaction
 }

@@ -21,7 +21,7 @@ export const ADD_TYPES = [
   { id: 'cc_payment', label: 'Pago TDC', key: 'P', group: 'record' },
   { id: 'refund', label: 'Reembolso', key: 'E', group: 'record' },
   { id: 'payday', label: 'Día de ingreso', key: 'D', group: 'create' },
-  { id: 'recurring', label: 'Pago fijo', key: 'F', group: 'create' },
+  { id: 'recurring', label: 'Pago programado', key: 'F', group: 'create' },
   { id: 'loan', label: 'Préstamo', key: 'L', group: 'create' },
   { id: 'bucket', label: 'Apartado', key: 'A', group: 'create' },
   { id: 'savings_rule', label: 'Regla de ahorro', key: 'R', group: null },
@@ -63,7 +63,7 @@ export type SubScreen = 'accounts' | 'commitments' | 'loans' | 'settings'
 
 export const SUB_SCREEN_LABEL: Record<SubScreen, string> = {
   accounts: 'Cuentas',
-  commitments: 'Pagos fijos',
+  commitments: 'Pagos programados',
   loans: 'Préstamos',
   settings: 'Ajustes',
 }
@@ -71,13 +71,14 @@ export const SUB_SCREEN_LABEL: Record<SubScreen, string> = {
 /** The ≡ menu: setup screens that belong to no single tab. */
 export const MENU_SCREENS: { id: SubScreen; label: string; hint: string }[] = [
   { id: 'accounts', label: 'Cuentas y tarjetas', hint: 'Saldos, tarjetas y ajustes de saldo' },
-  { id: 'commitments', label: 'Pagos fijos', hint: 'Días de ingreso y pagos que se repiten' },
+  { id: 'commitments', label: 'Pagos programados', hint: 'Días de ingreso, pagos que se repiten y pagos únicos' },
   { id: 'loans', label: 'Préstamos', hint: 'Lo que debes y lo que te deben' },
   { id: 'settings', label: 'Ajustes y respaldo', hint: 'Colchón, reglas, categorías y respaldo' },
 ]
 
 export type Route =
-  | { kind: 'tab'; tab: TabId }
+  /** `wish` opens Planear's new-wish form with these values (in memory only, like `prefill`). */
+  | { kind: 'tab'; tab: TabId; wish?: AddPrefill }
   | { kind: 'add'; type: AddType; from: TabId; prefill?: AddPrefill; screen?: SubScreen; editing?: Transaction }
   | { kind: 'screen'; screen: SubScreen; from: TabId }
 

@@ -19,7 +19,7 @@ const WEEKDAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
 const KIND_LABEL: Record<TimelineKind, string> = {
   cc_due: 'Pago TDC',
   cc_statement: 'Corte TDC',
-  bill: 'Pago fijo',
+  bill: 'Pago programado',
   income: 'Ingreso',
   loan: 'Cuota',
   loan_receivable: 'Cobro',
@@ -86,7 +86,7 @@ export function Tiempo({
         <div className="verb-row">
           <button type="button" className="verb-button" onClick={() => onOpenScreen('commitments')}>
             <span className="key-glyph">F</span>
-            Pagos fijos
+            Pagos programados
           </button>
           <button type="button" className="verb-button" onClick={() => onOpenScreen('loans')}>
             <span className="key-glyph">L</span>

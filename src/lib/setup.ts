@@ -29,7 +29,7 @@ export function setupSteps({ accounts, cards, recurring, loans, lastBackup, skip
   const steps: Omit<SetupStep, 'skipped'>[] = [
     { id: 'money', label: 'Saldo o cuentas', hint: 'Cuánto tienes hoy y dónde está.', done: accounts.some((a) => !a.archived), optional: false },
     { id: 'paydays', label: 'Días de ingreso', hint: 'Sin ellos, Disponible real es un estimado de 15 días.', done: active('income'), optional: false },
-    { id: 'bills', label: 'Pagos fijos', hint: 'Renta, servicios: se apartan antes de tu próximo ingreso.', done: active('bill') || skip.has('bills'), optional: true },
+    { id: 'bills', label: 'Pagos programados', hint: 'Renta, servicios: se apartan antes de tu próximo ingreso.', done: active('bill') || skip.has('bills'), optional: true },
     { id: 'cards', label: 'Tarjetas', hint: 'Su deuda se aparta completa.', done: cards.some((c) => !c.archived) || skip.has('cards'), optional: true },
     { id: 'loans', label: 'Préstamos', hint: 'Lo que debes o te deben.', done: loans.length > 0 || skip.has('loans'), optional: true },
     { id: 'backup', label: 'Respaldo', hint: 'Tus datos solo viven en este dispositivo.', done: lastBackup !== null, optional: false },

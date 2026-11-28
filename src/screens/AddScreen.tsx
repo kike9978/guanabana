@@ -21,6 +21,7 @@ export function AddScreen({
   onDone,
   onNext,
   onOpenAccounts,
+  onPlanWish,
 }: {
   type: AddType
   prefill?: AddPrefill
@@ -28,11 +29,12 @@ export function AddScreen({
   onDone: () => void
   onNext: (type: AddType, prefill: AddPrefill) => void
   onOpenAccounts: () => void
+  onPlanWish: (prefill: AddPrefill) => void
 }) {
   const data = useMoneyData()
   const [bridge, setBridge] = useState(false)
   const label = type === 'expense' && editing && editing.amount < 0 ? 'Reembolso' : addLabel(type)
-  const formProps = { data, onDone, onNext, onOpenAccounts, prefill, editing }
+  const formProps = { data, onDone, onNext, onOpenAccounts, onPlanWish, prefill, editing }
   const title = editing ? `Editar ${label.toLowerCase()}` : prefill?.notes ? `${label} · ${prefill.notes}` : label
 
   return (
@@ -51,7 +53,7 @@ export function AddScreen({
               {type === 'savings_rule' && <IncomeRuleForm {...formProps} />}
               {type === 'loan' && <LoanForm data={data} onDone={onDone} />}
               {type === 'refund' && <ExpenseForm {...formProps} refundMode />}
-              {type === 'recurring' && <RecurringForm kind="bill" data={data} onDone={onDone} />}
+              {type === 'recurring' && <RecurringForm kind="bill" data={data} prefill={prefill} onDone={onDone} onPlanWish={onPlanWish} />}
               {type === 'payday' && <RecurringForm kind="income" data={data} onDone={onDone} />}
               {type === 'bucket' && <BucketForm data={data} onDone={onDone} onCreated={onDone} />}
             </>

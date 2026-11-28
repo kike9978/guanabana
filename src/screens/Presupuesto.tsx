@@ -302,7 +302,7 @@ export function Presupuesto({ data, header }: { data: MoneyData; header: ReactNo
               }`
             : income.source === 'received'
               ? `Sin montos en tus días de ingreso; se usa lo que ya recibiste este mes: ${money(income.amount)}.`
-              : 'Agrega el monto de tus ingresos en Pagos fijos para comparar tus límites con lo que ganas.'}
+              : 'Agrega el monto de tus ingresos en Pagos programados para comparar tus límites con lo que ganas.'}
           {income.unknownItems > 0 && income.source === 'schedule' ? ' Algunos ingresos no tienen monto y no se cuentan.' : ''}
         </FooterHint>
         {budgeted.length > 0 && <FooterHint>La línea en cada barra marca cuánto del mes ha pasado.</FooterHint>}

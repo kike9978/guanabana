@@ -96,6 +96,7 @@ function App() {
           onDone={back}
           onNext={(type, prefill) => navigate({ ...route, type, prefill, editing: undefined }, { replace: true })}
           onOpenAccounts={openAccounts}
+          onPlanWish={(wish) => navigate({ kind: 'tab', tab: 'proyeccion', wish })}
         />
       )
     }
@@ -115,7 +116,7 @@ function App() {
       case 'ahorro':
         return <Ahorro onOpenScreen={openScreen} onAdd={openAdd} />
       case 'proyeccion':
-        return <Proyeccion />
+        return <Proyeccion key={route.wish ? 'wish' : 'plan'} wish={route.wish} />
     }
   }
 
