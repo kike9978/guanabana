@@ -18,13 +18,22 @@ export function clearError(): void {
   emit()
 }
 
+/** Clears the shown message only if it is still this one, so a newer failure stays on screen. */
+export function clearErrorIf(message: string): void {
+  if (current === message) clearError()
+}
+
+export function reportedError(): string | null {
+  return current
+}
+
 export function useReportedError(): string | null {
   return useSyncExternalStore(
     (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    () => current,
+    reportedError,
   )
 }
 

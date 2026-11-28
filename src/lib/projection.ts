@@ -52,17 +52,21 @@ export interface ProjectionAssumptions {
 }
 
 export const HABIT_WINDOW_DAYS = 60
-const HABIT_MIN_DAYS = 7
 
-export function habitualDailySpend(transactions: Transaction[], today: Date): { perDay: number; days: number } {
+/**
+ * Average everyday spending per day over the last 60 days. Bills, loan installments and lent money are left out:
+ * they are already scheduled. Until there are 60 days of history the average is not trusted and `perDay` is 0.
+ */
+export function habitualDailySpend(transactions: Transaction[], today: Date): { perDay: number; history: number; ready: boolean } {
   const end = dateToIso(today)
   const start = dateToIso(addDays(today, -HABIT_WINDOW_DAYS + 1))
   const first = transactions.reduce((min, tx) => (tx.date < min ? tx.date : min), end)
-  const days = Math.min(HABIT_WINDOW_DAYS, Math.max(HABIT_MIN_DAYS, daysBetween(isoToDate(first), today) + 1))
+  const history = daysBetween(isoToDate(first), today) + 1
+  if (history < HABIT_WINDOW_DAYS) return { perDay: 0, history, ready: false }
   const total = transactions
     .filter((tx) => isSpending(tx) && !tx.recurring_id && !tx.loan_installment_id && tx.date >= start && tx.date <= end)
     .reduce((sum, tx) => sum + tx.amount, 0)
-  return { perDay: roundMoney(Math.max(0, total) / days), days }
+  return { perDay: roundMoney(Math.max(0, total) / HABIT_WINDOW_DAYS), history, ready: true }
 }
 
 export function projectedData(data: MoneyData, today: Date, until: Date, assumptions: ProjectionAssumptions = {}): MoneyData {

@@ -90,8 +90,14 @@ describe('projection', () => {
       tx('2026-09-26', 3000, { loan_installment_id: 'car-1' }),
       tx('2026-09-27', 4000, { loan_id: 'lent-to-sis' }),
     ]
-    expect(habitualDailySpend(history, today)).toEqual({ perDay: roundMoney(2500 / 60), days: 60 })
-    expect(habitualDailySpend([tx('2026-09-27', 700)], today)).toEqual({ perDay: 100, days: 7 })
+    expect(habitualDailySpend(history, today)).toMatchObject({ perDay: roundMoney(2500 / 60), ready: true })
+  })
+
+  test('habitual spending waits for 60 days of history', () => {
+    const tx = (date: string, amount: number) => ({ uuid: date + amount, type: 'expense', date, amount }) as never
+    expect(habitualDailySpend([tx('2026-09-27', 44000)], today)).toEqual({ perDay: 0, history: 3, ready: false })
+    const sixtyDays = [tx('2026-08-01', 0), tx('2026-09-27', 6000)]
+    expect(habitualDailySpend(sixtyDays, today)).toMatchObject({ perDay: 100, ready: true })
   })
 
   test('a purchase reports what is left on the day and the lowest point after it', () => {

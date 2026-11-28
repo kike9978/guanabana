@@ -1,3 +1,4 @@
+import { clearErrorIf, reportError } from '../app/errors'
 import { MONEY_FIELDS, pesosToCents } from './moneyFields'
 import type { BaseRecord } from './types'
 
@@ -84,9 +85,14 @@ function stepsFrom(oldVersion: number): number {
 
 let dbPromise: Promise<IDBDatabase> | null = null
 
+export const BLOCKED_BY_OLDER_COPY =
+  'Guanabana está abierta en otra ventana con una versión anterior. Ciérrala (pestañas de Chrome y apps recientes) para terminar de actualizar; lo que guardes se aplicará al cerrarla.'
+
 export function openDb(): Promise<IDBDatabase> {
-  dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
+  if (dbPromise) return dbPromise
+  const opening: Promise<IDBDatabase> = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION)
+    let blocked = false
 
     request.onupgradeneeded = (event) => {
       const db = request.result
@@ -95,25 +101,38 @@ export function openDb(): Promise<IDBDatabase> {
       for (const step of SCHEMA_STEPS.slice(stepsFrom(event.oldVersion))) step(db, tx)
     }
 
-    request.onblocked = () => console.warn('Guanabana is open in another tab with an older version; close it to finish updating.')
+    // An older copy still holds the database. A copy Android has frozen in the background can't answer the request
+    // to close, so every read and write waits here until it is closed: say so instead of spinning silently.
+    request.onblocked = () => {
+      blocked = true
+      console.warn('Guanabana is open in another tab with an older version; close it to finish updating.')
+      reportError(BLOCKED_BY_OLDER_COPY)
+    }
 
     request.onsuccess = () => {
       const db = request.result
+      if (blocked) clearErrorIf(BLOCKED_BY_OLDER_COPY)
+      const forget = () => {
+        if (dbPromise === opening) dbPromise = null
+      }
       // A newer version opened in another tab: let it upgrade, and reopen on the next read or write.
       db.onversionchange = () => {
         db.close()
-        dbPromise = null
+        forget()
       }
+      // The browser closed the connection itself (Android can, under memory pressure): reopen on the next use.
+      db.onclose = forget
       resolve(db)
     }
 
     request.onerror = () => reject(request.error)
   }).catch((error: unknown) => {
-    dbPromise = null
+    if (dbPromise === opening) dbPromise = null
     throw error
   })
 
-  return dbPromise
+  dbPromise = opening
+  return opening
 }
 
 /** Closes the open connection so tests (and a restore) can start from a fresh `openDb()`. */
@@ -122,6 +141,23 @@ export async function closeDb(): Promise<void> {
   dbPromise = null
   if (pending) (await pending.catch(() => null))?.close()
 }
+
+/**
+ * Android freezes the app when it goes to the background, and a frozen copy can't let a newer version upgrade the
+ * database. So a hidden copy lets go of its connection; work already running finishes first, and the next read or
+ * write reopens it.
+ */
+function releaseWhenHidden(): void {
+  if (typeof document === 'undefined') return
+  const release = () => {
+    if (document.visibilityState === 'hidden') void closeDb()
+  }
+  document.addEventListener('visibilitychange', release)
+  document.addEventListener('freeze', release)
+  window.addEventListener('pagehide', release)
+}
+
+releaseWhenHidden()
 
 export function settle<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {

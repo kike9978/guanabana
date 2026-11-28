@@ -284,6 +284,8 @@ export interface PlannedContribution extends BaseRecord {
 export interface PlanSettings {
   include_rules: boolean
   in_tiempo: boolean
+  /** Tiempo's calendar also subtracts the habitual daily spend, once there are 60 days of history. Defaults on. */
+  habit_in_tiempo?: boolean
 }
 
 export interface Settings extends BaseRecord {

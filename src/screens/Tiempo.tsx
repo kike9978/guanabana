@@ -11,7 +11,7 @@ import { dateToIso } from '../lib/dates'
 import { formatCompact, formatDate, formatMoney, formatMonth } from '../lib/format'
 import { roundMoney } from '../lib/money'
 import { planDelta, projectPlan } from '../lib/plan'
-import { dailyProjection, habitualDailySpend } from '../lib/projection'
+import { dailyProjection, HABIT_WINDOW_DAYS, habitualDailySpend } from '../lib/projection'
 import { adjustedNote, adjustLabel, canAdjust, groupByDay, timeline, type TimelineKind } from '../lib/timeline'
 
 const WEEKDAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
@@ -59,7 +59,9 @@ export function Tiempo({
   const wishes = useRecords<PlanItem>('plan_items') ?? []
   const contributions = useRecords<PlannedContribution>('planned_contributions') ?? []
   const showPlan = data.settings?.plan?.in_tiempo ?? false
-  const dailySpend = habitualDailySpend(data.transactions, today).perDay
+  const habit = habitualDailySpend(data.transactions, today)
+  const habitOn = data.settings?.plan?.habit_in_tiempo ?? true
+  const dailySpend = habit.ready && habitOn ? habit.perDay : 0
   const projection = data.loaded
     ? dailyProjection(data, today, month, new Date(month.getFullYear(), month.getMonth() + 1, 1), { dailySpend })
     : new Map<string, number>()
@@ -101,6 +103,23 @@ export function Tiempo({
               onClick={() => void setPlanSettings(data.settings!, { in_tiempo: !showPlan })}
             >
               {showPlan ? 'Con plan' : 'Sin plan'}
+            </button>
+          )}
+          {data.settings && (
+            <button
+              type="button"
+              className="verb-button"
+              role="switch"
+              aria-checked={dailySpend > 0}
+              disabled={!habit.ready}
+              title={habit.ready ? undefined : `Necesita ${HABIT_WINDOW_DAYS} días de movimientos para estimar tu gasto diario.`}
+              onClick={() => void setPlanSettings(data.settings!, { habit_in_tiempo: !habitOn })}
+            >
+              {!habit.ready
+                ? `Gasto diario en ${HABIT_WINDOW_DAYS - habit.history} días`
+                : habitOn
+                  ? 'Con gasto diario'
+                  : 'Solo programado'}
             </button>
           )}
         </div>
@@ -172,7 +191,8 @@ export function Tiempo({
           <FooterHint>
             {dailySpend > 0
               ? `La cifra de cada día es tu Disponible real proyectado, con tus ingresos y pagos programados y tu gasto diario habitual (${formatMoney(dailySpend, 'MXN')}).`
-              : 'La cifra de cada día es tu Disponible real proyectado, con tus ingresos y pagos programados.'}
+              : 'La cifra de cada día es tu Disponible real proyectado, solo con lo programado: ingresos, pagos fijos, tarjetas, meses sin intereses y préstamos.'}
+            {!habit.ready ? ` El gasto diario habitual se suma cuando tengas ${HABIT_WINDOW_DAYS} días de movimientos.` : ''}
             {showPlan ? ' Con plan incluye tus deseos activos y lo que tus reglas apartarían.' : ''}
           </FooterHint>
         )}
