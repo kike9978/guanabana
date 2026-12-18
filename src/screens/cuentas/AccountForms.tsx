@@ -1,26 +1,34 @@
 import { useState, type FormEvent } from 'react'
-import { AmountField, ChoiceField, FieldError, FieldNote, FormActions, TextField } from '../../components/fields'
+import { AmountField, ChoiceField, FieldError, FieldNote, FormActions, SelectField, TextField } from '../../components/fields'
 import { ACCOUNT_TYPE_LABEL, createAccount, createCard, findOpeningAccount, isLiquid, updateAccount, updateCard } from '../../db/accounts'
-import type { Account, CreditCard, PaymentStrategy } from '../../db/types'
+import type { Account, CreditCard, CurrencyCode, PaymentStrategy } from '../../db/types'
 import type { MoneyData } from '../../db/useMoneyData'
 import { formatDate } from '../../lib/format'
 import { dateToIso } from '../../lib/dates'
+import { isMxn, TRIP_CURRENCIES, TRIP_CURRENCY_LABEL } from '../../lib/fx'
 import { moneyInput, parseDay, parseMoney } from '../../lib/parseAmount'
 import { moneySnapshot } from '../../lib/snapshot'
 import { lastCut, statementOpenForPayment } from '../../lib/statement'
 import { ACCOUNT_TYPES, money, type NewAccountType, STRATEGIES } from './shared'
 
+const currencyOptions: { value: CurrencyCode; label: string }[] = [
+  { value: 'MXN', label: 'MXN · Peso mexicano' },
+  ...TRIP_CURRENCIES.map((value) => ({ value, label: `${value} · ${TRIP_CURRENCY_LABEL[value]}` })),
+]
+
 export function AccountForm({ account, data, onDone }: { account?: Account; data?: MoneyData; onDone: () => void }) {
   const [type, setType] = useState<NewAccountType>(account && account.type !== 'unassigned' ? account.type : 'checking')
   const [name, setName] = useState(account?.name ?? '')
+  const [currency, setCurrency] = useState<CurrencyCode>(account?.currency ?? 'MXN')
   const [balance, setBalance] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [source, setSource] = useState<'opening' | 'new' | null>(null)
   const opening = !account && data ? findOpeningAccount(data.accounts) : undefined
   const openingBalance = opening && opening.current_balance > 0 ? opening.current_balance : 0
+  const foreign = type === 'cash' && !isMxn(currency)
   // Saldo sin origen is money already counted: a new bank or cash account takes from it by default.
-  const activeSource = openingBalance > 0 ? (source ?? (isLiquid({ type }) ? 'opening' : 'new')) : 'new'
+  const activeSource = openingBalance > 0 && !foreign ? (source ?? (isLiquid({ type, currency: 'MXN' }) ? 'opening' : 'new')) : 'new'
   const typeOptions = account?.type === 'unassigned' ? [] : ACCOUNT_TYPES
   const typeChanged = Boolean(account && account.type !== 'unassigned' && type !== account.type)
   const availability = account && data && typeChanged
@@ -31,6 +39,12 @@ export function AccountForm({ account, data, onDone }: { account?: Account; data
       })()
     : null
 
+  function chooseType(next: NewAccountType) {
+    setType(next)
+    if (next !== 'cash') setCurrency('MXN')
+    setError(null)
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault()
     const value = parseMoney(balance || '0')
@@ -40,9 +54,17 @@ export function AccountForm({ account, data, onDone }: { account?: Account; data
     }
     setSaving(true)
     try {
-      const finalName = name.trim() || ACCOUNT_TYPE_LABEL[type]
+      const finalName = name.trim() || (foreign ? `Efectivo ${currency}` : ACCOUNT_TYPE_LABEL[type])
       if (account) await updateAccount(account, { name: finalName, type })
-      else await createAccount({ name: finalName, type, balance: value, fromOpening: activeSource === 'opening' ? opening : undefined })
+      else {
+        await createAccount({
+          name: finalName,
+          type,
+          balance: value,
+          currency: type === 'cash' ? currency : 'MXN',
+          fromOpening: activeSource === 'opening' ? opening : undefined,
+        })
+      }
       onDone()
     } catch {
       setError('No se pudo guardar. Intenta de nuevo.')
@@ -52,12 +74,28 @@ export function AccountForm({ account, data, onDone }: { account?: Account; data
 
   return (
     <form className="form" onSubmit={submit} noValidate>
-      {typeOptions.length > 0 && <ChoiceField label="Tipo" value={type} onChange={setType} options={typeOptions} />}
+      {typeOptions.length > 0 && <ChoiceField label="Tipo" value={type} onChange={chooseType} options={typeOptions} />}
       <TextField label="Nombre" value={name} onChange={setName} placeholder={ACCOUNT_TYPE_LABEL[type]} autoFocus />
-      {!account && (
-        <AmountField label="Saldo actual (MXN)" value={balance} onChange={(v) => { setBalance(v); setError(null) }} invalid={error !== null} />
+      {!account && type === 'cash' && (
+        <SelectField
+          label="Moneda"
+          value={currency}
+          onChange={(value) => setCurrency(value as CurrencyCode)}
+          options={currencyOptions}
+        />
       )}
-      {!account && openingBalance > 0 && (
+      {account && !isMxn(account.currency) && (
+        <FieldNote>{`Esta cuenta guarda ${account.currency}. El tipo de cambio del viaje la convierte a MXN en Disponible real.`}</FieldNote>
+      )}
+      {!account && (
+        <AmountField
+          label={`Saldo actual (${type === 'cash' ? currency : 'MXN'})`}
+          value={balance}
+          onChange={(v) => { setBalance(v); setError(null) }}
+          invalid={error !== null}
+        />
+      )}
+      {!account && openingBalance > 0 && !foreign && (
         <>
           <ChoiceField
             label="¿De dónde sale este saldo?"
@@ -75,10 +113,15 @@ export function AccountForm({ account, data, onDone }: { account?: Account; data
           </FieldNote>
         </>
       )}
+      {!account && foreign && (
+        <FieldNote>
+          Anota el efectivo que ya cambiaste. Define el viaje y el tipo de cambio en Viajes para que cuente en Disponible real.
+        </FieldNote>
+      )}
       {account ? (
         <FieldNote>El saldo se cambia con Ajustar saldo, para que quede registrado.</FieldNote>
       ) : (
-        !isLiquid({ type }) && (
+        !isLiquid({ type, currency: 'MXN' }) && (
           <FieldNote>No cuenta en tu Disponible real. Si su saldo cambia por rendimientos, actualízalo desde aquí y reparte la diferencia en tus apartados.</FieldNote>
         )
       )}

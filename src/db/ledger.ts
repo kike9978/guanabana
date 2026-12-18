@@ -157,10 +157,13 @@ async function refreshPaidLoans(tx: IDBTransaction, change: LedgerChange, now: s
   }
 }
 
-function netEffects(change: LedgerChange): Map<string, { store: 'accounts' | 'credit_cards'; uuid: string; delta: number }> {
+function netEffects(
+  change: LedgerChange,
+  accounts: Account[],
+): Map<string, { store: 'accounts' | 'credit_cards'; uuid: string; delta: number }> {
   const net = new Map<string, { store: 'accounts' | 'credit_cards'; uuid: string; delta: number }>()
   const add = (record: Transaction, direction: 1 | -1) => {
-    for (const effect of balanceEffects(record)) {
+    for (const effect of balanceEffects(record, accounts)) {
       const key = `${effect.store}:${effect.uuid}`
       const current = net.get(key) ?? { store: effect.store, uuid: effect.uuid, delta: 0 }
       net.set(key, { ...current, delta: current.delta + direction * effect.delta })
@@ -229,7 +232,8 @@ async function applyLedger(requested: LedgerChange): Promise<void> {
     )
     const cascade = [...stored.filter((row): row is Transaction => row !== undefined), ...(undoingRule ? await ruleTransfers(tx, resolved.remove!) : [])]
     const change = { ...resolved, cascade }
-    const effects = netEffects(change)
+    const accounts = (await settle(tx.objectStore('accounts').getAll())) as Account[]
+    const effects = netEffects(change, accounts)
     for (const effect of effects.values()) {
       const delta = roundMoney(effect.delta)
       if (delta === 0) continue

@@ -147,10 +147,16 @@ export function BucketsPanel({
         <>
           <FieldNote>
             {`${ruleBucket.name} apartará ${money(ruleRow.amount)} ${SLOT_LABEL[ruleRow.income_slot].toLowerCase()}. Hoy tu Disponible real sigue en ${money(moneySnapshot(data, new Date()).breakdown.total)}.`}
-            {ruleBucket.income_share ? ` Reemplaza los ${money(ruleBucket.income_share.amount)} actuales.` : ''}
+            {data.savingsRules.some((rule) => rule.bucket_id === ruleBucket.uuid && !rule.system_key && rule.action.type === 'fixed')
+              ? ` Reemplaza la regla fija actual.`
+              : ''}
           </FieldNote>
           <div className="verb-row">
-            <button type="button" className="verb-button verb-primary" onClick={() => void run(() => makeContributionARule(ruleBucket, ruleRow)).then(() => setRuling(null))}>
+            <button
+              type="button"
+              className="verb-button verb-primary"
+              onClick={() => void run(() => makeContributionARule(ruleBucket, ruleRow, data.savingsRules)).then(() => setRuling(null))}
+            >
               Confirmar
             </button>
             <button type="button" className="verb-button" onClick={() => setRuling(null)}>

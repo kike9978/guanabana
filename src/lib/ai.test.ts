@@ -105,9 +105,9 @@ describe('parse statement', () => {
     expect(classifyRow({ ...row, date: '2026-09-17' }, [tx({})], []).duplicate).toBeNull()
   })
 
-  test('a bill occurrence already registered is not linked again', () => {
-    const paid = { ...tx({}), recurring_id: 'rent', occurrence: '2026-09-02' }
-    const row = classifyRow({ date: '2026-09-02', amount: 800_000, direction: 'out', description: 'Pago renta' }, [paid], [bill])
+  test('a bill occurrence already marked done is not linked again', () => {
+    const done = [{ uuid: 'o', updated_at: '', recurring_id: 'rent', occurrence: '2026-09-02', amount: 800_000, done: true }]
+    const row = classifyRow({ date: '2026-09-02', amount: 800_000, direction: 'out', description: 'Pago renta' }, [], [bill], null, done)
     expect(row.recurring).toBeNull()
   })
 

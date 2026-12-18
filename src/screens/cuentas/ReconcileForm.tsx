@@ -8,6 +8,7 @@ import { bucketsInAccount, proportionalSplit, unassignedIn } from '../../lib/buc
 import { roundMoney } from '../../lib/money'
 import { parseMoney, moneyInput } from '../../lib/parseAmount'
 import { msiPendingByCard } from '../../lib/msi'
+import { formatMoney } from '../../lib/format'
 import { money, realAvailableWith, type Selection } from './shared'
 
 export function ReconcileForm({
@@ -81,7 +82,13 @@ export function ReconcileForm({
   return (
     <form className="form" onSubmit={submit} noValidate>
       <AmountField
-        label={isCard ? '¿Cuánto debes de verdad? (MXN)' : savingsAccount ? `¿Cuánto hay hoy en ${record.name}? (MXN)` : '¿Cuánto hay de verdad? (MXN)'}
+        label={
+          isCard
+            ? '¿Cuánto debes de verdad? (MXN)'
+            : savingsAccount
+              ? `¿Cuánto hay hoy en ${record.name}? (MXN)`
+              : `¿Cuánto hay de verdad? (${'currency' in record ? record.currency : 'MXN'})`
+        }
         value={actual}
         onChange={(v) => { setActual(v); setLines(null); setError(null) }}
         invalid={error !== null}
@@ -90,15 +97,29 @@ export function ReconcileForm({
       <div className="stat-list">
         <div className="readout">
           <span className="dim">Calculado</span>
-          <span className="mono">{money(record.current_balance)}</span>
+          <span className="mono">
+            {'currency' in record ? formatMoney(record.current_balance, record.currency) : money(record.current_balance)}
+          </span>
         </div>
         <div className="readout">
           <span className="dim">Real</span>
-          <span className="mono">{value === null ? '—' : money(value)}</span>
+          <span className="mono">
+            {value === null
+              ? '—'
+              : 'currency' in record
+                ? formatMoney(value, record.currency)
+                : money(value)}
+          </span>
         </div>
         <div className="dossier-total">
           <span>{savingsAccount && gap ? (gap > 0 ? 'Rendimientos' : 'Ajuste') : 'Diferencia'}</span>
-          <span className={`mono${gap ? ' text-amber' : ''}`}>{gap === null ? '—' : `${gap > 0 && savingsAccount ? '+' : ''}${money(gap)}`}</span>
+          <span className={`mono${gap ? ' text-amber' : ''}`}>
+            {gap === null
+              ? '—'
+              : `${gap > 0 && savingsAccount ? '+' : ''}${
+                  'currency' in record ? formatMoney(gap, record.currency) : money(gap)
+                }`}
+          </span>
         </div>
         {gap !== null && gap !== 0 && (
           <div className="readout">

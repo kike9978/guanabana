@@ -4,25 +4,30 @@ import { AmountField, FieldError, FieldNote, FormActions, SelectField } from '..
 import { FooterHint } from '../../components/hud'
 import { isLiquid } from '../../db/accounts'
 import { applyIncomeRule, BUCKET_SOURCE_LABEL, type RuleMove } from '../../db/buckets'
-import type { Account, BucketRule, SavingsBucket, Transaction } from '../../db/types'
+import type { Account, SavingsBucket, Transaction } from '../../db/types'
 import type { MoneyData } from '../../db/useMoneyData'
 import { isHeldInLiquid, ruleTransferTarget } from '../../lib/buckets'
 import { isoToDate } from '../../lib/dates'
 import { formatDate, formatMoney } from '../../lib/format'
 import {
-  customShares,
   fitInOrder,
   incomeRank,
   isRuleIncome,
   planFirstIncome,
   unpaidBeforeIncome,
-  planSecondIncome,
   RULE_SOURCE,
   ruleMoves,
   type IncomeRule,
 } from '../../lib/incomeRules'
 import { roundMoney } from '../../lib/money'
 import { moneyInput, parseMoney } from '../../lib/parseAmount'
+import {
+  cyclePriorIncomeAmount,
+  effectiveRules,
+  PERCENT_BASE_LABEL,
+  suggestRuleMoves,
+  systemRule,
+} from '../../lib/savingsRules'
 import { moneySnapshot } from '../../lib/snapshot'
 import { invoiceCommitments } from '../../lib/cycle'
 import type { AddFormProps } from './formProps'
@@ -91,6 +96,7 @@ interface Line {
   label: string
   suggested: number
   reason: string
+  systemKey?: string | null
 }
 
 function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Transaction; account: Account; rule: IncomeRule; onDone: () => void }) {
@@ -101,7 +107,6 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
 
   const source = RULE_SOURCE[rule]
   const applied = ruleMoves(tx.uuid, data.bucketMoves).filter((move) => move.source === source)
-  const bucket = (type: BucketRule) => data.buckets.find((b) => b.rule_type === type)
 
   if (applied.length > 0) {
     return (
@@ -130,40 +135,33 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
   const liquidGap = isLiquid(account) ? gap : 0
   const liquid = roundMoney(breakdown.bank + breakdown.cash + breakdown.unassigned + liquidGap)
   const available = roundMoney(breakdown.total + liquidGap)
-  const settings = data.settings
-
+  const rules = effectiveRules(data.savingsRules, data.buckets, data.settings)
   const unpaid = unpaidBeforeIncome(snapshot.commitments, invoiceCommitments(data.recurring, data.transactions, now, data.overrides), tx.date)
   const first = planFirstIncome({ liquid, income: tx.amount, reserved: breakdown.bucketsInLiquid, cardReserve: breakdown.ccReserve, unpaid })
-  const second = planSecondIncome({
-    income: tx.amount,
-    retirementPct: settings?.second_income_rule.retirement_pct ?? 0.2,
-    travelMax: settings?.second_income_rule.travel_mxn ?? 500_000,
-    available,
-  })
+  const priorIncome =
+    rule === 'second' ? cyclePriorIncomeAmount(tx, data.transactions, data.categories, data.recurring, data.overrides) : 0
   const date = formatDate(isoToDate(tx.date))
-  const system = (type: BucketRule, fallback: string, suggested: number, reason: string): Line => ({
-    key: type,
-    bucket: bucket(type),
-    label: bucket(type)?.name ?? fallback,
-    suggested,
-    reason,
+  const suggestions = suggestRuleMoves({
+    slot: rule,
+    income: tx.amount,
+    priorIncome,
+    rules,
+    buckets: data.buckets,
+    remainder: first.suggested,
+    dateLabel: date,
   })
-  const customs = customShares(data.buckets, rule)
-  const lines: Line[] = [
-    ...(rule === 'first'
-      ? [system('emergency', 'Emergencia', first.suggested, `Sobrante antes del ingreso del ${date}`)]
-      : [
-          system('retirement', 'Retiro', second.retirement, `Retiro · ingreso del ${date}`),
-          system('travel', 'Viajes', second.travel, `Viajes · ingreso del ${date}`),
-        ]),
-    ...customs.map((share) => ({
-      key: share.bucket.uuid,
-      bucket: share.bucket,
-      label: share.bucket.name,
-      suggested: share.amount,
-      reason: `${share.bucket.name} · ingreso del ${date}`,
-    })),
-  ]
+  const lines: Line[] = suggestions.map((row) => ({
+    key: row.rule.system_key ?? row.rule.uuid,
+    bucket: row.bucket,
+    label: row.bucket?.name ?? row.rule.name,
+    suggested: row.amount,
+    reason: row.reason,
+    systemKey: row.rule.system_key ?? null,
+  }))
+  const systemLines = lines.filter((line) => line.systemKey)
+  const customLines = lines.filter((line) => !line.systemKey)
+  const retirementRule = systemRule(rules, 'retirement')
+  const travelRule = systemRule(rules, 'travel')
   const value = (line: Line) => (amounts[line.key] !== undefined ? parseMoney(amounts[line.key] || '0') : line.suggested)
   const text = (line: Line) => amounts[line.key] ?? moneyInput(line.suggested)
   const setAmount = (line: Line) => (next: string) => {
@@ -178,9 +176,9 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
   const liquidTotal = roundMoney(lines.reduce((sum, line) => sum + (leavesLiquid(line) ? value(line) ?? 0 : 0), 0))
   const transfers = lines.filter((line) => transferTo(line) && (value(line) ?? 0) > 0)
   const after = roundMoney(available - liquidTotal)
-  const short = rule === 'second' || customs.length > 0 ? roundMoney(Math.max(0, liquidTotal - Math.max(0, available))) : 0
+  const short = rule === 'second' || customLines.length > 0 ? roundMoney(Math.max(0, liquidTotal - Math.max(0, available))) : 0
   const noRemainder = rule === 'first' && first.suggested === 0
-  const nothingToMove = noRemainder && customs.length === 0
+  const nothingToMove = noRemainder && customLines.length === 0
   const submitLabel = nothingToMove ? (gap !== 0 ? 'Guardar saldo' : 'Listo') : short > 0 ? 'Apartar de todos modos' : 'Apartar'
 
   function fit() {
@@ -194,7 +192,9 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
     if (lines.some((line) => value(line) === null || (value(line) ?? 0) < 0)) return setError('Revisa los montos.')
     if (nothingToMove && gap === 0) return onDone()
     const moves: RuleMove[] = lines.flatMap((line) =>
-      line.bucket && !(noRemainder && line.key === 'emergency') ? [{ bucket: line.bucket, amount: value(line) ?? 0, reason: line.reason }] : [],
+      line.bucket && !(noRemainder && line.systemKey === 'emergency')
+        ? [{ bucket: line.bucket, amount: value(line) ?? 0, reason: line.reason }]
+        : [],
     )
     setSaving(true)
     try {
@@ -235,26 +235,34 @@ function RuleBody({ data, tx, account, rule, onDone }: { data: MoneyData; tx: Tr
           </div>
           {noRemainder ? (
             <FooterHint>
-              {customs.length > 0
+              {customLines.length > 0
                 ? 'No quedó sobrante del ingreso anterior, así que esta vez no va nada a Emergencia.'
                 : 'No quedó sobrante del ingreso anterior, así que esta vez la regla no aplica.'}
             </FooterHint>
           ) : (
-            field(lines[0])
+            systemLines.map(field)
           )}
         </>
       ) : (
         <>
-          <div className="field-row">{lines.slice(0, 2).map(field)}</div>
+          <div className="field-row">{systemLines.map(field)}</div>
           <FieldNote>
-            {`Sugerido: ${Math.round(second.retirementPct * 1000) / 10}% de ${money(tx.amount)} a Retiro y hasta ${money(second.travelMax)} a Viajes. Lo cambias en Ajustes.`}
+            {retirementRule?.action.type === 'percent'
+              ? `Sugerido: ${Math.round(retirementRule.action.pct * 1000) / 10}% (${PERCENT_BASE_LABEL[retirementRule.action.base].toLowerCase()}${
+                  retirementRule.action.base === 'cycle_total' ? ` · ${money(priorIncome)} + ${money(tx.amount)}` : ` · ${money(tx.amount)}`
+                }) a Retiro`
+              : 'Sugerido a Retiro'}
+            {travelRule?.action.type === 'fixed_capped' || travelRule?.action.type === 'fixed'
+              ? ` y hasta ${money(travelRule.action.amount)} a Viajes.`
+              : '.'}
+            {' Lo cambias en Ahorro → cada apartado.'}
           </FieldNote>
         </>
       )}
 
-      {customs.length > 0 && (
+      {customLines.length > 0 && (
         <>
-          {lines.slice(rule === 'first' ? 1 : 2).map(field)}
+          {customLines.map(field)}
           <FieldNote>Montos sugeridos en cada apartado. Los cambias en Ahorro.</FieldNote>
         </>
       )}

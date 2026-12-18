@@ -92,6 +92,9 @@ export function initDb(): Promise<DbSummary> {
   ready ??= (async () => {
     await runDataMigrations()
     await seedDefaults()
+    const { migrateSavingsRules, ensureSystemRules } = await import('./savingsRules')
+    await migrateSavingsRules()
+    await ensureSystemRules()
     await migrateScenarios()
     void ensurePersistence().catch(() => undefined)
     return { categories: await count('categories') }

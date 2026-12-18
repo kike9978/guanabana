@@ -7,11 +7,21 @@ import { StageHeader } from '../components/StageHeader'
 import { isLiquid, selectable } from '../db/accounts'
 import { createRecurring, deleteRecurring, updateRecurring } from '../db/commitments'
 import type { AddPrefill } from '../app/navigation'
-import type { RecurringItem, Transaction } from '../db/types'
+import type { RecurringItem, RecurringOverride, Transaction } from '../db/types'
 import { useMoneyData, type MoneyData } from '../db/useMoneyData'
 import { bucketBalance } from '../lib/buckets'
 import { moneySnapshot } from '../lib/snapshot'
-import { billCommitments, incomeCycle, invoiceCommitments, isMainIncome, itemOccurrences, nextOccurrences, repeatOf, sumCommitments } from '../lib/cycle'
+import {
+  billCommitments,
+  incomeCycle,
+  invoiceCommitments,
+  isBillOccurrenceDone,
+  isMainIncome,
+  itemOccurrences,
+  nextOccurrences,
+  repeatOf,
+  sumCommitments,
+} from '../lib/cycle'
 import { dateToIso, isoToDate, todayIso } from '../lib/dates'
 import { formatDate, formatMoney } from '../lib/format'
 import { pickValid } from '../lib/forms'
@@ -55,11 +65,21 @@ const COPY: Record<Kind, { title: string; add: string; empty: string; namePlaceh
 
 const money = (value: number) => formatMoney(value, 'MXN')
 
-function unrecordedBefore(item: RecurringItem, transactions: Transaction[], from: Date, today: Date): string[] {
-  const recorded = new Set(transactions.filter((tx) => tx.recurring_id === item.uuid && tx.occurrence).map((tx) => tx.occurrence))
+function unrecordedBefore(
+  item: RecurringItem,
+  transactions: Transaction[],
+  from: Date,
+  today: Date,
+  overrides: RecurringOverride[] = [],
+): string[] {
+  const linked = new Set(transactions.filter((tx) => tx.recurring_id === item.uuid && tx.occurrence).map((tx) => tx.occurrence!))
   return itemOccurrences(item, from, today)
     .map(dateToIso)
-    .filter((occurrence) => occurrence >= item.start_date && !recorded.has(occurrence))
+    .filter((occurrence) => {
+      if (occurrence < item.start_date) return false
+      if (item.type === 'bill') return !isBillOccurrenceDone(item.uuid, occurrence, overrides)
+      return !linked.has(occurrence)
+    })
 }
 
 /**
@@ -113,7 +133,7 @@ export function RecurringForm({
 
   const accountOptions = [
     { value: '', label: 'Sin cuenta fija' },
-    ...selectable(data.accounts, [item?.account_id]).filter(isLiquid).map((a) => ({ value: a.uuid, label: a.name })),
+    ...selectable(data.accounts, [item?.account_id]).filter((a) => isLiquid(a) && a.currency === 'MXN').map((a) => ({ value: a.uuid, label: a.name })),
     ...(kind === 'bill' ? selectable(data.cards, [item?.cc_id]).map((c) => ({ value: c.uuid, label: `${c.name} · TDC` })) : []),
   ]
   const activeSource = pickValid(sourceId, accountOptions)
@@ -170,8 +190,8 @@ export function RecurringForm({
   const lost =
     item && draft && scheduleChanged
       ? (() => {
-          const kept = new Set(unrecordedBefore(draft, data.transactions, cycle.start, today))
-          return unrecordedBefore(item, data.transactions, cycle.start, today).filter((occurrence) => !kept.has(occurrence))
+          const kept = new Set(unrecordedBefore(draft, data.transactions, cycle.start, today, data.overrides))
+          return unrecordedBefore(item, data.transactions, cycle.start, today, data.overrides).filter((occurrence) => !kept.has(occurrence))
         })()
       : []
   const orphaned =
@@ -340,13 +360,10 @@ function RecurringPanel({ kind, data }: { kind: Kind; data: MoneyData }) {
   const copy = COPY[kind]
   const editingItem = data.recurring.find((item) => item.uuid === editing)
   const today = new Date()
-  const paidOnce = new Set(
-    data.transactions.filter((tx) => tx.recurring_id && tx.occurrence).map((tx) => `${tx.recurring_id}|${tx.occurrence}`),
-  )
   const items = data.recurring
     .filter((item) => item.type === kind)
     .map((item) => {
-      const settled = item.frequency === 'once' && paidOnce.has(`${item.uuid}|${item.start_date}`)
+      const settled = item.frequency === 'once' && isBillOccurrenceDone(item.uuid, item.start_date, data.overrides)
       const next = item.frequency === 'once' ? isoToDate(item.start_date) : nextOccurrences(item, today, 1)[0]
       return { item, next, settled }
     })

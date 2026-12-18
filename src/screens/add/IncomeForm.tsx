@@ -32,8 +32,9 @@ export function IncomeForm({ data, onDone, onNext, onOpenAccounts, prefill, edit
   const installment = editing ? null : installmentBeingPaid(data, prefill?.loan_installment_id)
 
   // Bank and cash first: income rarely lands in a savings account, so it is never the default by list order.
+  // Foreign cash is trip money only; income always lands in MXN.
   const accountOptions = selectable(data.accounts, [prefill?.account_id])
-    .filter((a) => a.type !== 'unassigned')
+    .filter((a) => a.type !== 'unassigned' && a.currency === 'MXN')
     .sort(byDefaultOrder)
     .map((a) => ({ value: a.uuid, label: `${a.name} · ${ACCOUNT_TYPE_LABEL[a.type]}` }))
   const categoryOptions = categoryOptionsFor(data.categories, 'income', [prefill?.category_id])

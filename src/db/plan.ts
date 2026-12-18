@@ -165,16 +165,25 @@ export function planPurchaseRows(purchase: PlanPurchase, accounts: Account[], mo
 }
 
 /** A planned contribution on a custom apartado becomes its income rule. The planned row goes, so it is not counted twice. */
-export function makeContributionARule(bucket: SavingsBucket, row: PlannedContribution): Promise<void> {
-  const updated: SavingsBucket = {
-    ...bucket,
-    income_share: { income: row.income_slot, amount: row.amount },
-    updated_at: new Date().toISOString(),
+export async function makeContributionARule(
+  bucket: SavingsBucket,
+  row: PlannedContribution,
+  existingRules: import('./types').SavingsRule[] = [],
+): Promise<void> {
+  const { createSavingsRule, putSavingsRule } = await import('./savingsRules')
+  const current = existingRules.find((rule) => rule.bucket_id === bucket.uuid && !rule.system_key)
+  const fields = {
+    name: bucket.name,
+    enabled: true,
+    sort_order: 10 + (bucket.sort_order ?? 0),
+    bucket_id: bucket.uuid,
+    system_key: null,
+    trigger: { type: 'main_income' as const, slot: row.income_slot },
+    action: { type: 'fixed' as const, amount: row.amount },
   }
-  return writeAcross([
-    { store: 'savings_buckets', put: [updated] },
-    { store: 'planned_contributions', delete: [row.uuid] },
-  ])
+  if (current) await putSavingsRule({ ...current, ...fields })
+  else await createSavingsRule(fields)
+  await writeAcross([{ store: 'planned_contributions', delete: [row.uuid] }])
 }
 
 export async function apartarForWish(

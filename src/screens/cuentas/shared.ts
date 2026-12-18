@@ -23,10 +23,13 @@ export function realAvailableWith(data: MoneyData, target: Account | CreditCard,
   const swap = <T extends { uuid: string; current_balance: number }>(records: T[]) =>
     records.map((record) => (record.uuid === target.uuid ? { ...record, current_balance: balance } : record))
   const cards = swap(data.cards)
+  const today = new Date()
   return computeRealAvailable({
     accounts: swap(data.accounts),
     cards,
     buffer: 0,
-    msiPending: msiPendingByCard(data.transactions, cards, new Date()),
+    msiPending: msiPendingByCard(data.transactions, cards, today),
+    trips: data.fxTrips,
+    asOf: `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`,
   }).total
 }

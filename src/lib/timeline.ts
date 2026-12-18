@@ -1,7 +1,7 @@
 import type { AddPrefill, AddType } from '../app/navigation'
 import type { RecurringItem, RecurringOverride } from '../db/types'
 import type { MoneyData } from '../db/useMoneyData'
-import { itemOccurrences, overrideIndex } from './cycle'
+import { billOccurrenceRemaining, isBillOccurrenceDone, itemOccurrences, occurrenceAmount, overrideIndex } from './cycle'
 import { dateToIso, daysBetween, isoToDate } from './dates'
 import { formatMoney } from './format'
 import { paidInstallmentIds } from './loans'
@@ -25,8 +25,10 @@ export interface TimelineEvent {
 
 export function timeline(data: MoneyData, from: Date, to: Date): TimelineEvent[] {
   const events: TimelineEvent[] = []
-  const recordedOccurrences = new Set(
-    data.transactions.filter((tx) => tx.recurring_id && tx.occurrence).map((tx) => `${tx.recurring_id}|${tx.occurrence}`),
+  const recordedIncome = new Set(
+    data.transactions
+      .filter((tx) => tx.type === 'income' && tx.recurring_id && tx.occurrence)
+      .map((tx) => `${tx.recurring_id}|${tx.occurrence}`),
   )
 
   const now = new Date()
@@ -65,27 +67,39 @@ export function timeline(data: MoneyData, from: Date, to: Date): TimelineEvent[]
       if (occurrence < item.start_date) continue
       const isBill = item.type === 'bill'
       const override = adjusted.get(`${item.uuid}|${occurrence}`)
-      const amount = override?.amount ?? item.amount
+      const reserved = occurrenceAmount(item, occurrence, adjusted)
+      const remaining = isBill ? billOccurrenceRemaining(item, occurrence, data.transactions, adjusted) : reserved
+      const amount = isBill ? remaining : reserved
+      const paid = isBill
+        ? isBillOccurrenceDone(item.uuid, occurrence, adjusted)
+        : recordedIncome.has(`${item.uuid}|${occurrence}`)
+      const prefillAmount = isBill
+        ? remaining !== null && remaining > 0
+          ? remaining
+          : undefined
+        : (reserved ?? undefined)
       events.push({
         key: `${item.uuid}-${occurrence}`,
         date,
         label: item.name,
         amount,
         kind: isBill ? 'bill' : 'income',
-        paid: recordedOccurrences.has(`${item.uuid}|${occurrence}`),
+        paid,
         recurring: { item, occurrence, override },
-        action: {
-          type: isBill ? 'expense' : 'income',
-          prefill: {
-            amount: amount ?? undefined,
-            account_id: item.account_id,
-            cc_id: isBill ? (item.cc_id ?? null) : null,
-            category_id: item.category_id,
-            notes: item.name,
-            recurring_id: item.uuid,
-            occurrence,
-          },
-        },
+        action: paid
+          ? undefined
+          : {
+              type: isBill ? 'expense' : 'income',
+              prefill: {
+                amount: prefillAmount ?? undefined,
+                account_id: item.account_id,
+                cc_id: isBill ? (item.cc_id ?? null) : null,
+                category_id: item.category_id,
+                notes: item.name,
+                recurring_id: item.uuid,
+                occurrence,
+              },
+            },
       })
     }
   }
@@ -140,9 +154,15 @@ export function adjustLabel(event: TimelineEvent): string {
 }
 
 export function adjustedNote(event: TimelineEvent): string | null {
-  if (!event.recurring?.override) return null
+  if (!event.recurring) return null
+  const { item, override } = event.recurring
+  const reserved = override?.amount ?? item.amount
+  if (event.kind === 'bill' && !event.paid && reserved !== null && event.amount !== null && event.amount < reserved) {
+    return event.amount === 0 ? `cubierto · ${formatMoney(reserved, 'MXN')}` : `restante · ${formatMoney(reserved, 'MXN')}`
+  }
+  if (!override) return null
   if (event.amount === 0) return event.kind === 'income' ? 'Sin ingreso este periodo' : 'Sin cargo este periodo'
-  const usual = event.recurring.item.amount
+  const usual = item.amount
   return `normalmente ${usual === null ? '—' : formatMoney(usual, 'MXN')}`
 }
 

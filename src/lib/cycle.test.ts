@@ -69,8 +69,19 @@ describe('billCommitments', () => {
   })
 
   test('a paid occurrence is no longer reserved', () => {
-    const paid = { recurring_id: 'r', occurrence: '2026-10-01' } as Transaction
-    expect(billCommitments([recurring({ due_day: 1 })], [paid], cycle, today)).toEqual([])
+    const done = [{ ...base, uuid: 'o', recurring_id: 'r', occurrence: '2026-10-01', amount: 8000, done: true }]
+    expect(billCommitments([recurring({ due_day: 1 })], [], cycle, today, done)).toEqual([])
+  })
+
+  test('linked expenses reduce the reserve until the occurrence is marked done', () => {
+    const item = recurring({ due_day: 1, amount: 8000 })
+    const open = [{ ...base, uuid: 'o', recurring_id: 'r', occurrence: '2026-10-01', amount: 8000, done: false }]
+    const first = { uuid: 't1', type: 'expense', amount: 3000, recurring_id: 'r', occurrence: '2026-10-01' } as Transaction
+    const second = { uuid: 't2', type: 'expense', amount: 2000, recurring_id: 'r', occurrence: '2026-10-01' } as Transaction
+    expect(billCommitments([item], [first], cycle, today, open).map((c) => c.amount)).toEqual([5000])
+    expect(billCommitments([item], [first, second], cycle, today, open).map((c) => c.amount)).toEqual([3000])
+    const covered = { uuid: 't3', type: 'expense', amount: 4000, recurring_id: 'r', occurrence: '2026-10-01' } as Transaction
+    expect(billCommitments([item], [first, second, covered], cycle, today, open)).toEqual([])
   })
 
   test('occurrences before the bill existed are ignored', () => {
@@ -100,8 +111,8 @@ describe('billCommitments', () => {
   test('a one-time bill does not reserve before it is generated, and stops once it is paid', () => {
     const invoice = recurring({ frequency: 'once', issued_on: '2026-11-01', start_date: '2026-11-17', due_day: 17, amount: 4000 })
     expect(invoiceCommitments([invoice], [], today)).toEqual([])
-    const paid = { recurring_id: 'r', occurrence: '2026-11-17' } as Transaction
-    expect(invoiceCommitments([{ ...invoice, issued_on: '2026-09-29' }], [paid], today)).toEqual([])
+    const done = [{ ...base, uuid: 'o', recurring_id: 'r', occurrence: '2026-11-17', amount: 4000, done: true }]
+    expect(invoiceCommitments([{ ...invoice, issued_on: '2026-09-29' }], [], today, done)).toEqual([])
     expect(itemOccurrences(invoice, today, new Date(2026, 11, 1, 12)).map(dateToIso)).toEqual(['2026-11-17'])
     expect(nextOccurrences(invoice, today, 1).map(dateToIso)).toEqual(['2026-11-17'])
   })
@@ -110,8 +121,8 @@ describe('billCommitments', () => {
     const rent = recurring({ due_day: 14 })
     const items = billCommitments([rent], [], cycle, today, [], '2026-09-01')
     expect(items.map((item) => [item.occurrence, item.overdue])).toEqual([['2026-09-14', true], ['2026-10-14', false]])
-    const paid = { recurring_id: 'r', occurrence: '2026-09-14' } as Transaction
-    expect(billCommitments([rent], [paid], cycle, today, [], '2026-09-01').map((c) => c.occurrence)).toEqual(['2026-10-14'])
+    const done = [{ ...base, uuid: 'o', recurring_id: 'r', occurrence: '2026-09-14', amount: 8000, done: true }]
+    expect(billCommitments([rent], [], cycle, today, done, '2026-09-01').map((c) => c.occurrence)).toEqual(['2026-10-14'])
   })
 
   test('overdue carry-over never reaches before tracking started or past the lookback', () => {
@@ -137,14 +148,19 @@ describe('billCommitments', () => {
 })
 
 describe('scheduledBillMatches', () => {
-  test('offers unregistered bills near the date, same amount first', () => {
+  test('offers open bills near the date, same remaining amount first', () => {
     const rent = recurring({ uuid: 'rent', due_day: 1, amount: 800_000 })
     const cfe = recurring({ uuid: 'cfe', name: 'CFE', due_day: 3, amount: 90_000 })
     const matches = scheduledBillMatches([rent, cfe], [], '2026-10-02', 90_000)
     expect(matches.map((match) => [match.item.uuid, match.occurrence])).toEqual([['cfe', '2026-10-03'], ['rent', '2026-10-01']])
-    const paid = { uuid: 't', recurring_id: 'cfe', occurrence: '2026-10-03' } as Transaction
-    expect(scheduledBillMatches([rent, cfe], [paid], '2026-10-02', 90_000).map((match) => match.item.uuid)).toEqual(['rent'])
-    expect(scheduledBillMatches([rent, cfe], [paid], '2026-10-02', 90_000, [], 't').map((match) => match.item.uuid)).toEqual(['cfe', 'rent'])
+    const done = [{ ...base, uuid: 'o', recurring_id: 'cfe', occurrence: '2026-10-03', amount: 90_000, done: true }]
+    expect(scheduledBillMatches([rent, cfe], [], '2026-10-02', 90_000, done).map((match) => match.item.uuid)).toEqual(['rent'])
+    const partial = { uuid: 't', type: 'expense', amount: 40_000, recurring_id: 'cfe', occurrence: '2026-10-03' } as Transaction
+    const open = [{ ...base, uuid: 'o', recurring_id: 'cfe', occurrence: '2026-10-03', amount: 90_000, done: false }]
+    expect(scheduledBillMatches([rent, cfe], [partial], '2026-10-02', 50_000, open).map((match) => [match.item.uuid, match.amount])).toEqual([
+      ['cfe', 50_000],
+      ['rent', 800_000],
+    ])
   })
 })
 

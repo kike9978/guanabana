@@ -1,4 +1,4 @@
-import { sumMoney } from './money'
+import { roundMoney, sumMoney } from './money'
 import type { Loan, LoanInstallment, RecurringItem, RecurringOverride, Transaction } from '../db/types'
 import { dateToIso, daysBetween, isoToDate } from './dates'
 import { paidInstallmentIds } from './loans'
@@ -163,6 +163,52 @@ export function occurrenceAmount(item: RecurringItem, occurrence: string, overri
   return overrides.get(`${item.uuid}|${occurrence}`)?.amount ?? item.amount
 }
 
+/** Sum of expenses linked to one bill occurrence. Refunds (negative) reduce the total. */
+export function linkedBillPaid(
+  transactions: Transaction[],
+  recurringId: string,
+  occurrence: string,
+  ignoreTxId?: string,
+): number {
+  return sumMoney(
+    transactions
+      .filter(
+        (tx) =>
+          tx.type === 'expense' &&
+          tx.recurring_id === recurringId &&
+          tx.occurrence === occurrence &&
+          tx.uuid !== ignoreTxId,
+      )
+      .map((tx) => tx.amount),
+  )
+}
+
+export function isBillOccurrenceDone(
+  recurringId: string,
+  occurrence: string,
+  overrides: Map<string, RecurringOverride> | RecurringOverride[],
+): boolean {
+  const adjusted = overrides instanceof Map ? overrides : overrideIndex(overrides)
+  return adjusted.get(`${recurringId}|${occurrence}`)?.done === true
+}
+
+/**
+ * What still cuts Disponible real for an open bill occurrence: reserved minus linked spends.
+ * Closed occurrences (`done`) and unknown amounts reserve nothing.
+ */
+export function billOccurrenceRemaining(
+  item: RecurringItem,
+  occurrence: string,
+  transactions: Transaction[],
+  overrides: Map<string, RecurringOverride>,
+  ignoreTxId?: string,
+): number {
+  if (isBillOccurrenceDone(item.uuid, occurrence, overrides)) return 0
+  const reserved = occurrenceAmount(item, occurrence, overrides)
+  if (reserved === null) return 0
+  return Math.max(0, roundMoney(reserved - linkedBillPaid(transactions, item.uuid, occurrence, ignoreTxId)))
+}
+
 /**
  * A bill left unregistered past payday is still owed. Bills reserve from up to this far back before the
  * cycle start, so rolling into a new cycle never drops an overdue one. Register it, or adjust it to 0.
@@ -189,9 +235,6 @@ export function billCommitments(
   overrides: RecurringOverride[] = [],
   overdueFrom?: string | null,
 ): Commitment[] {
-  const paid = new Set(
-    transactions.filter((tx) => tx.recurring_id && tx.occurrence).map((tx) => `${tx.recurring_id}|${tx.occurrence}`),
-  )
   const adjusted = overrideIndex(overrides)
   const now = noon(today)
   const from = billWindowStart(cycle, overdueFrom)
@@ -201,8 +244,12 @@ export function billCommitments(
     .flatMap((item) =>
       itemOccurrences(item, from, cycle.end)
         .map((date) => ({ date, occurrence: dateToIso(date) }))
-        .filter(({ occurrence }) => occurrence >= item.start_date && !paid.has(`${item.uuid}|${occurrence}`))
-        .map(({ date, occurrence }) => ({ date, occurrence, amount: occurrenceAmount(item, occurrence, adjusted) ?? 0 }))
+        .filter(({ occurrence }) => occurrence >= item.start_date && !isBillOccurrenceDone(item.uuid, occurrence, adjusted))
+        .map(({ date, occurrence }) => ({
+          date,
+          occurrence,
+          amount: billOccurrenceRemaining(item, occurrence, transactions, adjusted),
+        }))
         .filter(({ amount }) => amount > 0)
         .map<Commitment>(({ date, occurrence, amount }) => ({
           key: `${item.uuid}-${occurrence}`,
@@ -229,9 +276,6 @@ export function invoiceCommitments(
   today: Date,
   overrides: RecurringOverride[] = [],
 ): Commitment[] {
-  const paid = new Set(
-    transactions.filter((tx) => tx.recurring_id && tx.occurrence).map((tx) => `${tx.recurring_id}|${tx.occurrence}`),
-  )
   const adjusted = overrideIndex(overrides)
   const now = noon(today)
   const todayKey = dateToIso(now)
@@ -241,8 +285,8 @@ export function invoiceCommitments(
     .flatMap((item) => {
       const due = item.start_date
       const issued = item.issued_on ?? due
-      if (issued > todayKey || paid.has(`${item.uuid}|${due}`)) return []
-      const amount = occurrenceAmount(item, due, adjusted) ?? 0
+      if (issued > todayKey || isBillOccurrenceDone(item.uuid, due, adjusted)) return []
+      const amount = billOccurrenceRemaining(item, due, transactions, adjusted)
       if (amount <= 0) return []
       const date = isoToDate(due)
       return [
@@ -299,7 +343,7 @@ export function sumCommitments(items: Commitment[]): number {
 export interface ScheduledBillMatch {
   item: RecurringItem
   occurrence: string
-  /** The reserve for that date: its override, or the item's usual amount. */
+  /** Remaining reserve for that date (override or usual, minus linked spends). */
   amount: number | null
   distance: number
 }
@@ -307,8 +351,9 @@ export interface ScheduledBillMatch {
 const BILL_LINK_WINDOW_DAYS = 10
 
 /**
- * Unregistered bill occurrences near `date` that an expense typed by hand could be paying. Same amount first, then
- * the nearest date. Callers never preselect one: linking is the user's call.
+ * Open bill occurrences near `date` that an expense typed by hand could be paying. Same remaining amount first,
+ * then the nearest date. Callers never preselect one: linking is the user's call. Closed (`done`) occurrences
+ * are omitted; partially paid ones stay offered.
  */
 export function scheduledBillMatches(
   recurring: RecurringItem[],
@@ -318,9 +363,6 @@ export function scheduledBillMatches(
   overrides: RecurringOverride[] = [],
   ignoreTxId?: string,
 ): ScheduledBillMatch[] {
-  const recorded = new Set(
-    transactions.filter((tx) => tx.recurring_id && tx.occurrence && tx.uuid !== ignoreTxId).map((tx) => `${tx.recurring_id}|${tx.occurrence}`),
-  )
   const adjusted = overrideIndex(overrides)
   const day = isoToDate(date)
   const from = new Date(day.getFullYear(), day.getMonth(), day.getDate() - BILL_LINK_WINDOW_DAYS, 12)
@@ -331,9 +373,17 @@ export function scheduledBillMatches(
       itemOccurrences(item, from, to)
         .map((when) => {
           const occurrence = dateToIso(when)
-          return { item, occurrence, amount: occurrenceAmount(item, occurrence, adjusted), distance: Math.abs(daysBetween(day, when)) }
+          const reserved = occurrenceAmount(item, occurrence, adjusted)
+          const remaining =
+            reserved === null
+              ? null
+              : billOccurrenceRemaining(item, occurrence, transactions, adjusted, ignoreTxId)
+          return { item, occurrence, amount: remaining, distance: Math.abs(daysBetween(day, when)) }
         })
-        .filter((match) => match.occurrence >= item.start_date && !recorded.has(`${item.uuid}|${match.occurrence}`)),
+        .filter(
+          (match) =>
+            match.occurrence >= item.start_date && !isBillOccurrenceDone(item.uuid, match.occurrence, adjusted),
+        ),
     )
     .sort((a, b) => Number(b.amount === amount) - Number(a.amount === amount) || a.distance - b.distance || a.occurrence.localeCompare(b.occurrence))
 }

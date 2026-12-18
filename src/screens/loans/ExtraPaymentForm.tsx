@@ -37,7 +37,7 @@ export function ExtraPaymentForm({ loan, data, onDone }: { loan: Loan; data: Mon
 
   const summary = summarizeLoan(loan, data.installments, data.transactions)
   const accountOptions = selectable(data.accounts)
-    .filter(isLiquid)
+    .filter((a) => isLiquid(a) && a.currency === 'MXN')
     .map((a) => ({ value: a.uuid, label: `${a.name} · ${money(a.current_balance)}` }))
   const activeAccount = pickValid(accountId, accountOptions)
   const value = parseMoney(amount)

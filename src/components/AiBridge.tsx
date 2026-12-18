@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { createAiJob, hasCommittedResponse, updateAiJob } from '../db/aiJobs'
 import { selectable } from '../db/accounts'
+import { ensureBillOccurrenceOpen } from '../db/commitments'
 import { draftTransaction, recordTransactions, saveTransaction } from '../db/ledger'
 import { planLines, resolvePlace } from '../db/priceBook'
 import type { AiJob, AiJobStatus, AiTask, PaymentMethod } from '../db/types'
@@ -248,6 +249,15 @@ export function AiBridge({
             setSaving(true)
             setError(null)
             try {
+              const opened = new Set<string>()
+              for (const record of records) {
+                if (!record.recurring_id || !record.occurrence || opened.has(`${record.recurring_id}|${record.occurrence}`)) continue
+                const item = data.recurring.find((row) => row.uuid === record.recurring_id)
+                if (!item || item.type !== 'bill') continue
+                const override = data.overrides.find((row) => row.recurring_id === item.uuid && row.occurrence === record.occurrence)
+                await ensureBillOccurrenceOpen(item, record.occurrence, override)
+                opened.add(`${record.recurring_id}|${record.occurrence}`)
+              }
               await recordTransactions(records)
               if (job) await updateAiJob(job, { status: 'committed', prompt_hash: job.prompt_hash, response_hash: job.response_hash })
               onDone()
@@ -285,8 +295,8 @@ function ReceiptPreview({
   const accounts = selectable(data.accounts)
   const cards = selectable(data.cards)
   const sourcesByMethod: Record<PaymentMethod, { value: string; label: string }[]> = {
-    bank: accounts.filter((a) => a.type === 'checking').map((a) => ({ value: a.uuid, label: a.name })),
-    cash: accounts.filter((a) => a.type === 'cash').map((a) => ({ value: a.uuid, label: a.name })),
+    bank: accounts.filter((a) => a.type === 'checking' && a.currency === 'MXN').map((a) => ({ value: a.uuid, label: a.name })),
+    cash: accounts.filter((a) => a.type === 'cash' && a.currency === 'MXN').map((a) => ({ value: a.uuid, label: a.name })),
     credit_card: cards.map((c) => ({ value: c.uuid, label: c.name })),
     unassigned: [],
   }
@@ -438,7 +448,7 @@ function StatementPreview({
   saving: boolean
   onConfirm: (records: ReturnType<typeof draftTransaction>[]) => Promise<void>
 }) {
-  const accounts = selectable(data.accounts).filter((a) => a.type === 'checking')
+  const accounts = selectable(data.accounts).filter((a) => a.type === 'checking' && a.currency === 'MXN')
   const [accountId, setAccountId] = useState(statement.matchedAccountId ?? accounts[0]?.uuid ?? '')
   const [excluded, setExcluded] = useState<string[]>(() => statement.rows.filter((row) => row.duplicate === 'exact').map((row) => row.key))
   const [localError, setLocalError] = useState<string | null>(null)

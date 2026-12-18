@@ -2,10 +2,11 @@ import type { BucketMove, CreditCard, PlanItem, PlannedContribution, SavingsBuck
 import type { MoneyData } from '../db/useMoneyData'
 import { bucketBalance } from './buckets'
 import { dateToIso, isoToDate } from './dates'
-import { customShares, fitInOrder, incomeRank, planSecondIncome, type IncomeRule } from './incomeRules'
+import { fitInOrder, incomeRank, type IncomeRule } from './incomeRules'
 import { roundMoney } from './money'
 import { msiUnbilled } from './msi'
 import { projectedAvailable, type ProjectionAssumptions } from './projection'
+import { effectiveRules, priorFromProjected, suggestRuleMoves } from './savingsRules'
 import { timeline } from './timeline'
 
 export const PLAN_MIN_DAYS = 90
@@ -237,9 +238,7 @@ export function projectPlan(data: MoneyData, rawToday: Date, input: PlanInput): 
 
   const balances = new Map(buckets.map((bucket) => [bucket.uuid, bucketBalance(bucket, data.bucketMoves)]))
   const contributions: PlanContribution[] = []
-  const retirementPct = data.settings?.second_income_rule?.retirement_pct ?? 0.2
-  const travelMax = data.settings?.second_income_rule?.travel_mxn ?? 500_000
-  const system = (type: SavingsBucket['rule_type']) => buckets.find((bucket) => bucket.rule_type === type)
+  const rules = effectiveRules(data.savingsRules ?? [], buckets, data.settings)
 
   let contributed = 0
   for (const income of incomes) {
@@ -251,12 +250,21 @@ export function projectPlan(data: MoneyData, rawToday: Date, input: PlanInput): 
       amounts.push(roundMoney(amount))
     }
     if (input.includeRules && income.rank) {
-      if (income.rank === 'second') {
-        const rule = planSecondIncome({ income: income.amount, retirementPct, travelMax, available: 0 })
-        add(system('retirement'), rule.retirement, 'rule')
-        add(system('travel'), rule.travel, 'rule')
+      const priorIncome =
+        income.rank === 'second'
+          ? priorFromProjected(income.date, incomes, data.transactions, data.categories, data.recurring, data.overrides)
+          : 0
+      for (const suggestion of suggestRuleMoves({
+        slot: income.rank,
+        income: income.amount,
+        priorIncome,
+        rules,
+        buckets,
+        dateLabel: dateToIso(income.date),
+      })) {
+        if (suggestion.rule.action.type === 'remainder') continue
+        add(suggestion.bucket, suggestion.amount, 'rule')
       }
-      for (const share of customShares(buckets, income.rank)) add(share.bucket, share.amount, 'rule')
     }
     for (const planned of input.contributions) {
       const bucket = bucketById.get(planned.bucket_id)

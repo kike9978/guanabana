@@ -5,10 +5,13 @@ export interface BaseRecord {
 
 export type AccountType = 'checking' | 'cash' | 'savings' | 'unassigned'
 
+/** Home money is always MXN. Cash may hold a trip currency while travel mode is on. */
+export type CurrencyCode = 'MXN' | 'USD' | 'EUR' | 'CAD' | 'GBP' | 'JPY' | 'COP' | 'CRC' | 'GTQ' | 'PEN' | 'CLP' | 'ARS' | 'BRL'
+
 export interface Account extends BaseRecord {
   name: string
   type: AccountType
-  currency: 'MXN'
+  currency: CurrencyCode
   current_balance: number
   /** What the account held before any movement. Lets the app check that `current_balance` still matches the ledger. */
   opening_balance?: number
@@ -42,8 +45,22 @@ export type RecordSource = 'manual' | 'ai_manual' | 'import'
 export interface Transaction extends BaseRecord {
   date: string
   type: TransactionType
+  /**
+   * Ledger amount in the account or card currency. For a foreign cash account that is the foreign minor units;
+   * for bank, MXN cash, and cards it is MXN centavos. When `original_amount` is set (card spent abroad), this is
+   * the MXN estimate used for debt and Disponible real.
+   */
   amount: number
-  currency: 'MXN'
+  currency: CurrencyCode
+  /**
+   * What was charged in the trip currency. Set with `fx_rate` when a card (MXN) expense is logged abroad.
+   * Cash in a foreign account leaves these null: `amount` already is that currency.
+   */
+  original_amount?: number | null
+  /** MXN centavos per 1 unit of `currency` when `original_amount` is set. Editable later without rewriting the trip. */
+  fx_rate?: number | null
+  /** The trip whose rate was used, when this movement was logged in travel mode. */
+  fx_trip_id?: string | null
   account_id: string | null
   to_account_id: string | null
   cc_id: string | null
@@ -87,7 +104,40 @@ export interface IncomeShare {
   amount: number
 }
 
-export type BucketMoveSource = 'manual' | 'first_income' | 'second_income' | 'bucket_transfer' | 'opening'
+/** When a main income of this slot is logged (confirm still writes). */
+export type SavingsRuleSlot = 'first' | 'second' | 'both'
+
+export type PercentBase = 'this_income' | 'cycle_total'
+
+export type RuleSystemKey = 'emergency' | 'retirement' | 'travel'
+
+/** Day of month 1–31 (clamped to the month's last day), or the last calendar day. */
+export type CalendarWhen = 'month_end' | { day: number }
+
+export type RuleTrigger =
+  | { type: 'main_income'; slot: SavingsRuleSlot }
+  | { type: 'calendar'; when: CalendarWhen }
+
+export type RuleAction =
+  | { type: 'remainder' }
+  | { type: 'percent'; pct: number; base: PercentBase }
+  | { type: 'fixed'; amount: number }
+  | { type: 'fixed_capped'; amount: number; cap: 'income_after_prior' }
+  | { type: 'real_available' }
+
+/** Trigger → action: what to suggest into a bucket when the trigger fires. Confirm still writes. */
+export interface SavingsRule extends BaseRecord {
+  name: string
+  enabled: boolean
+  sort_order: number
+  bucket_id: string
+  /** Seeded system rules; customs leave this null. */
+  system_key?: RuleSystemKey | null
+  trigger: RuleTrigger
+  action: RuleAction
+}
+
+export type BucketMoveSource = 'manual' | 'first_income' | 'second_income' | 'bucket_transfer' | 'opening' | 'calendar_rule'
 
 export interface BucketMove extends BaseRecord {
   bucket_id: string
@@ -101,6 +151,10 @@ export interface BucketMove extends BaseRecord {
   reverses_id?: string | null
   /** A later card payment that spends a wish's apartado. */
   plan_item_id?: string | null
+  /** Calendar rule that caused this move (idempotency with rule_period). */
+  rule_id?: string | null
+  /** Period key: `YYYY-MM` for month_end, `YYYY-MM-DD` for a day-of-month trigger. */
+  rule_period?: string | null
 }
 
 export type RepeatFrequency = 'monthly' | 'weekly' | 'once'
@@ -135,6 +189,11 @@ export interface RecurringOverride extends BaseRecord {
   recurring_id: string
   occurrence: string
   amount: number
+  /**
+   * Bills only. `true` closes the occurrence (no reserve). `false` keeps it open for more linked expenses while
+   * the reserve is the remaining amount. Missing means never marked: migration sets `true` for legacy linked rows.
+   */
+  done?: boolean
 }
 
 export type LoanDirection = 'borrowed' | 'lent'
@@ -292,9 +351,33 @@ export interface Settings extends BaseRecord {
   buffer_mxn: number
   cash_reviewed_at?: string | null
   rule_prompt_dismissed_at?: string | null
-  first_income_rule: { target_bucket: 'emergency' }
-  second_income_rule: { retirement_pct: number; travel_mxn: number }
+  /** Hides due calendar-rule prompts until the next calendar day. */
+  calendar_rule_dismissed_at?: string | null
+  /** @deprecated Migrated into `savings_rules`. Kept so old backups open. */
+  first_income_rule?: { target_bucket: 'emergency' }
+  /** @deprecated Migrated into `savings_rules`. Kept so old backups open. */
+  second_income_rule?: { retirement_pct: number; travel_mxn: number; retirement_base?: PercentBase }
   plan?: PlanSettings
   /** The day overdue bills started carrying over past payday. Older unregistered occurrences never reserve. */
   overdue_bills_from?: string | null
+  /** One-shot: legacy linked bill occurrences were marked `done: true` for multi-expense pagas fijos. */
+  bill_multi_expense_migrated?: boolean
+  /** One-shot: settings + bucket income_share became `savings_rules`. */
+  savings_rules_migrated?: boolean
+}
+
+/**
+ * A date window for logging in another currency. One trip rate converts cash and card spends to MXN for
+ * Disponible real. The rate is an estimate the user can edit; card statements still settle in MXN.
+ */
+export interface FxTrip extends BaseRecord {
+  name: string
+  currency: Exclude<CurrencyCode, 'MXN'>
+  /** MXN centavos per 1 unit of `currency` (e.g. 1720 = 17.20 MXN per USD). */
+  rate_to_mxn: number
+  start_date: string
+  /** Inclusive. Null means still open. */
+  end_date: string | null
+  /** Soft-hide from the active list; history and linked movements stay. */
+  archived?: boolean
 }

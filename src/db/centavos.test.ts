@@ -39,6 +39,19 @@ describe('pesos to centavos', () => {
     expect(pesosToCents('savings_buckets', pesoBucket).income_share).toEqual({ income: 'second', amount: 75050 })
     expect(pesosToCents('plan_items', pesoWish).bucket_draws).toEqual([{ bucket_id: 'trip', amount: 300025 }])
     expect(pesosToCents('settings', pesoSettings).second_income_rule).toEqual({ retirement_pct: 0.2, travel_mxn: 500000 })
+    expect(
+      pesosToCents('savings_rules', {
+        uuid: 'rule',
+        updated_at: stamp,
+        name: 'Viajes',
+        enabled: true,
+        sort_order: 2,
+        bucket_id: 'trip',
+        system_key: 'travel',
+        trigger: { type: 'main_income', slot: 'second' },
+        action: { type: 'fixed_capped', amount: 5000, cap: 'income_after_prior' },
+      }).action,
+    ).toEqual({ type: 'fixed_capped', amount: 500000, cap: 'income_after_prior' })
   })
 
   test('a unit price keeps fractions of a centavo; a total does not', () => {

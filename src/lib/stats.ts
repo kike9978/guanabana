@@ -1,13 +1,20 @@
 import type { Account, Budget, Category, RecurringItem, Transaction } from '../db/types'
 import { childrenOf, topCategoryId } from './categories'
 import { FALLBACK_CYCLE_DAYS, incomeCycle } from './cycle'
-import { dateToIso, isoToDate } from './dates'
+import { dateToIso, daysBetween, isoToDate } from './dates'
 import { formatDate } from './format'
 import { limitFor, monthKey } from './budgets'
 import { isSpending } from './ledger'
 import { roundMoney } from './money'
 
 export type StatsWindow = 'cycle' | 'month' | 'quarter' | 'year'
+
+/** `period` keeps the window's week or month buckets. `day` is one point per day. */
+export type SeriesGrain = 'period' | 'day'
+
+export function periodGrainLabel(window: StatsWindow): string {
+  return window === 'quarter' || window === 'year' ? 'Mes' : 'Semana'
+}
 
 export const STATS_WINDOWS: { id: StatsWindow; label: string }[] = [
   { id: 'cycle', label: 'Ciclo de ingreso' },
@@ -163,7 +170,17 @@ export interface SeriesPoint {
   label: string
   range: Range
   amount: number
-  previous: number
+  /** Same offset in the previous window. Null when that window has no such day. */
+  previous: number | null
+  /** Keep an axis label when the series is too dense to label every point. */
+  tick?: boolean
+}
+
+interface SeriesBucket {
+  label: string
+  range: Range
+  previous: Range | null
+  tick?: boolean
 }
 
 export interface ExpenseStats {
@@ -175,10 +192,58 @@ export interface ExpenseStats {
   series: SeriesPoint[]
 }
 
+function spendByDay(transactions: Transaction[]): Map<string, number> {
+  const totals = new Map<string, number>()
+  for (const tx of transactions) {
+    if (!isSpending(tx)) continue
+    totals.set(tx.date, (totals.get(tx.date) ?? 0) + tx.amount)
+  }
+  return totals
+}
+
+function lastSpendIn(byDay: Map<string, number>, window: Range): string | undefined {
+  let last: string | undefined
+  for (const date of byDay.keys()) {
+    if (date < window.from || date >= window.to) continue
+    if (!last || date > last) last = date
+  }
+  return last
+}
+
+/** One point per day. Stops at today, or at the last expense when that day is later. */
+function dailyBuckets(current: Range, previous: Range, today: Date | undefined, lastSpend: string | undefined): SeriesBucket[] {
+  const from = isoToDate(current.from)
+  const windowTo = isoToDate(current.to)
+  let end = windowTo
+  if (today) {
+    const tomorrow = shift(new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12), 1)
+    if (tomorrow < end) end = tomorrow
+  }
+  if (lastSpend && lastSpend >= current.from && lastSpend < current.to) {
+    const after = shift(isoToDate(lastSpend), 1)
+    if (after > end) end = after < windowTo ? after : windowTo
+  }
+  const prevFrom = isoToDate(previous.from)
+  const prevCount = daysBetween(prevFrom, isoToDate(previous.to))
+  const count = Math.max(0, daysBetween(from, end))
+  return Array.from({ length: count }, (_, index) => {
+    const start = shift(from, index)
+    const prevStart = index < prevCount ? shift(prevFrom, index) : null
+    return {
+      label: `${start.getDate()} ${SHORT_MONTH(start)}`,
+      range: range(start, shift(start, 1)),
+      previous: prevStart ? range(prevStart, shift(prevStart, 1)) : null,
+      tick: start.getDate() === 1 || start.getDate() === 15,
+    }
+  })
+}
+
 export function expenseStats(
   data: { transactions: Transaction[]; categories: Category[]; accounts: Account[]; budgets: Budget[] },
   ranges: WindowRanges,
   fallbackId: string | null,
+  grain: SeriesGrain = 'period',
+  today?: Date,
 ): ExpenseStats {
   const current = expensesIn(data.transactions, ranges.current)
   const total = sumAmounts(current)
@@ -226,17 +291,26 @@ export function expenseStats(
     return { id, amount, share: share(amount) }
   })
 
+  const byDay = grain === 'day' ? spendByDay(data.transactions) : null
+  const buckets: SeriesBucket[] =
+    grain === 'day'
+      ? dailyBuckets(ranges.current, ranges.previous, today, byDay ? lastSpendIn(byDay, ranges.current) : undefined)
+      : ranges.buckets.map((bucket) => ({ label: bucket.label, range: bucket.range, previous: bucket.previous }))
+  const amountIn = (window: Range) =>
+    byDay ? roundMoney(byDay.get(window.from) ?? 0) : sumAmounts(expensesIn(data.transactions, window))
+
   return {
     total,
     previousTotal: sumAmounts(expensesIn(data.transactions, ranges.previous)),
     count: current.length,
     byCategory,
     byMethod,
-    series: ranges.buckets.map((bucket) => ({
+    series: buckets.map((bucket) => ({
       label: bucket.label,
       range: bucket.range,
-      amount: sumAmounts(expensesIn(data.transactions, bucket.range)),
-      previous: sumAmounts(expensesIn(data.transactions, bucket.previous)),
+      amount: amountIn(bucket.range),
+      previous: bucket.previous ? amountIn(bucket.previous) : null,
+      tick: bucket.tick,
     })),
   }
 }

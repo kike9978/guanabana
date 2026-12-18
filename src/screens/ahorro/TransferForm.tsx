@@ -26,7 +26,9 @@ export function TransferForm({ bucket, data, onDone }: { bucket: SavingsBucket; 
   const fromHome = homeAccount(bucket, data.accounts)
   const toHome = to ? homeAccount(to, data.accounts) : undefined
   const crosses = Boolean(to) && fromHome?.uuid !== toHome?.uuid && Boolean(fromHome || toHome)
-  const liquidOptions = selectable(data.accounts).filter(isLiquid).map((account) => ({ value: account.uuid, label: account.name }))
+  const liquidOptions = selectable(data.accounts)
+    .filter((account) => isLiquid(account) && account.currency === 'MXN')
+    .map((account) => ({ value: account.uuid, label: account.name }))
   const liquid = pickValid(liquidId, liquidOptions)
   const fromAccount = fromHome ?? (crosses && !fromHome ? data.accounts.find((account) => account.uuid === liquid) : undefined)
   const toAccount = toHome ?? (crosses && !toHome ? data.accounts.find((account) => account.uuid === liquid) : undefined)

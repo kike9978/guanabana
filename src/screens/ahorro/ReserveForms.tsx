@@ -69,7 +69,7 @@ export function DepositForm({ bucket, home, data, onDone }: { bucket: SavingsBuc
   const unassigned = unassignedIn(home, data.buckets, data.bucketMoves)
   const options = [
     ...selectable(data.accounts)
-      .filter((a) => a.uuid !== home.uuid)
+      .filter((a) => a.uuid !== home.uuid && a.currency === 'MXN')
       .map((a) => ({ value: a.uuid, label: `${a.name} · ${ACCOUNT_TYPE_LABEL[a.type]} · ${money(a.current_balance)}` })),
     { value: home.uuid, label: `Ya está en ${home.name} · ${money(Math.max(0, unassigned))} sin apartar` },
   ]
@@ -137,7 +137,7 @@ export function ReleaseForm({ bucket, home, data, onDone }: { bucket: SavingsBuc
   const [saving, setSaving] = useState(false)
   // The account's balance is the sum of its apartados, so money that leaves the apartado leaves the account too.
   const options = selectable(data.accounts)
-    .filter((a) => a.uuid !== home.uuid && isLiquid(a))
+    .filter((a) => a.uuid !== home.uuid && isLiquid(a) && a.currency === 'MXN')
     .map((a) => ({ value: a.uuid, label: `Traer a ${a.name} · ${money(a.current_balance)}` }))
   const activeTo = pickValid(toId, options)
   const to = data.accounts.find((a) => a.uuid === activeTo)

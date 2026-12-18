@@ -13,6 +13,7 @@ export const STORES = [
   'loans',
   'loan_installments',
   'savings_buckets',
+  'savings_rules',
   'bucket_moves',
   'recurring_items',
   'recurring_overrides',
@@ -23,6 +24,7 @@ export const STORES = [
   'planned_contributions',
   'ai_jobs',
   'share_events',
+  'fx_trips',
 ] as const
 
 export type StoreName = (typeof STORES)[number]
@@ -72,6 +74,18 @@ const SCHEMA_STEPS: Array<(db: IDBDatabase, tx: IDBTransaction) => void> = [
   (_db, tx) => {
     const store = tx.objectStore('bucket_moves')
     if (!store.indexNames.contains('income_tx_id')) store.createIndex('income_tx_id', 'income_tx_id')
+  },
+  // v9: income rules as trigger → action rows (replaces settings.*_income_rule + bucket income_share).
+  (db) => {
+    if (!db.objectStoreNames.contains('savings_rules')) {
+      db.createObjectStore('savings_rules', { keyPath: 'uuid' }).createIndex('updated_at', 'updated_at')
+    }
+  },
+  // v10: travel mode — date windows with a trip rate for foreign cash and card spends.
+  (db) => {
+    if (!db.objectStoreNames.contains('fx_trips')) {
+      db.createObjectStore('fx_trips', { keyPath: 'uuid' }).createIndex('updated_at', 'updated_at')
+    }
   },
 ]
 

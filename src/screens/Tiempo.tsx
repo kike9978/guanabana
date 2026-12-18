@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import { reportError, SAVE_FAILED } from '../app/errors'
 import type { AddPrefill, AddType, SubScreen } from '../app/navigation'
 import { AdjustOccurrenceForm } from '../components/AdjustOccurrenceForm'
 import { FooterHint, Panel } from '../components/hud'
 import { StageHeader } from '../components/StageHeader'
+import { markBillOccurrenceDone } from '../db/commitments'
 import { setPlanSettings } from '../db/plan'
 import type { PlanItem, PlannedContribution } from '../db/types'
 import { useMoneyData } from '../db/useMoneyData'
@@ -75,6 +77,11 @@ export function Tiempo({
     return plan ? roundMoney(base + planDelta(plan, onDate(cell))) : base
   }
   const selectedProjection = projectedOn(day)
+  const dayIso = dateToIso(selectedDate)
+  const dayContributions =
+    plan?.contributions.filter((row) => dateToIso(row.date) === dayIso) ?? []
+  const dayWishes = plan?.items.filter((row) => row.date && dateToIso(row.date) === dayIso) ?? []
+  const bucketLabel = (id: string) => data.buckets.find((bucket) => bucket.uuid === id)?.name ?? 'Apartado'
 
   function shift(delta: number) {
     setOffset(offset + delta)
@@ -206,17 +213,24 @@ export function Tiempo({
               <span className={`mono${selectedProjection < 0 ? ' text-heat' : ''}`}>{formatMoney(selectedProjection, 'MXN')}</span>
             </div>
           )}
-          {plan?.items
-            .filter((row) => row.date && dateToIso(row.date) === dateToIso(selectedDate))
-            .map((row) => (
-              <div key={row.item.uuid} className="readout">
-                <span className="dim">Plan · {row.item.name}</span>
-                <span className="mono">{formatMoney(row.item.amount, 'MXN')}</span>
-              </div>
-            ))}
-          {dayEvents.length === 0 ? (
+          {dayContributions.map((row, index) => (
+            <div key={`${row.bucketId}-${row.source}-${index}`} className="readout">
+              <span>
+                {bucketLabel(row.bucketId)}
+                <span className="row-sub">{row.source === 'rule' ? 'Regla de ahorro' : 'Aporte planeado'}</span>
+              </span>
+              <span className="mono">−{formatMoney(row.amount, 'MXN')}</span>
+            </div>
+          ))}
+          {dayWishes.map((row) => (
+            <div key={row.item.uuid} className="readout">
+              <span className="dim">Plan · {row.item.name}</span>
+              <span className="mono">{formatMoney(row.item.amount, 'MXN')}</span>
+            </div>
+          ))}
+          {dayEvents.length === 0 && dayContributions.length === 0 && dayWishes.length === 0 ? (
             <FooterHint>Nada programado este día.</FooterHint>
-          ) : (
+          ) : dayEvents.length === 0 ? null : (
             <div className="stat-list">
               {dayEvents.map((event) => (
                 <div key={event.key} className="day-event">
@@ -224,7 +238,12 @@ export function Tiempo({
                     <span>
                       {event.label}
                       <span className="row-sub">
-                        {[KIND_LABEL[event.kind], event.paid ? 'Registrado' : adjustedNote(event)].filter(Boolean).join(' · ')}
+                        {[
+                          KIND_LABEL[event.kind],
+                          event.paid ? (event.kind === 'bill' ? 'Listo' : 'Registrado') : adjustedNote(event),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </span>
                     </span>
                     <span className={`mono${event.paid ? ' dim' : ''}`}>{event.amount === null ? '—' : formatMoney(event.amount, 'MXN')}</span>
@@ -241,6 +260,18 @@ export function Tiempo({
                         {canAdjust(event, today) && (
                           <button type="button" className="panel-verb" onClick={() => setAdjusting(event.key)}>
                             {adjustLabel(event)}
+                          </button>
+                        )}
+                        {event.kind === 'bill' && event.recurring && (
+                          <button
+                            type="button"
+                            className="panel-verb"
+                            onClick={() => {
+                              const { item, occurrence, override } = event.recurring!
+                              void markBillOccurrenceDone(item, occurrence, override).catch(() => reportError(SAVE_FAILED))
+                            }}
+                          >
+                            Marcar como listo
                           </button>
                         )}
                       </span>

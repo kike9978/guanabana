@@ -42,12 +42,14 @@ function data(extra: Partial<MoneyData> = {}): MoneyData {
     loans: [],
     installments: [],
     buckets: [bucket('retiro', 'retirement'), bucket('viajes', 'travel'), bucket('emergencia', 'emergency')],
+    savingsRules: [],
     bucketMoves: [],
     budgets: [],
-    settings: { buffer_mxn: 1000, second_income_rule: { retirement_pct: 0.2, travel_mxn: 5000 } } as Settings,
+    settings: { buffer_mxn: 1000, second_income_rule: { retirement_pct: 0.2, travel_mxn: 5000, retirement_base: 'cycle_total' } } as Settings,
     lines: [],
     items: [],
     places: [],
+    fxTrips: [],
     ...extra,
   }
 }
@@ -87,9 +89,10 @@ describe('plan', () => {
 
   test('the second income projects Retiro and Viajes, which leave Disponible real and fill the apartados', () => {
     const result = projectPlan(data(), today, input({ includeRules: true }))
-    expect(at(result, on(9, 30)).available).toBe(21000 - 4000 - 5000)
-    expect(result.buckets.find((b) => b.bucket.uuid === 'retiro')!.contributed).toBeGreaterThanOrEqual(4000)
-    expect(result.contributions.filter((c) => c.date.getTime() === on(9, 30).getTime()).map((c) => c.amount)).toEqual([4000, 5000])
+    // Retiro default: 20% of (1er 20k + 2º 20k) = 8k; Viajes capped at 5k
+    expect(at(result, on(9, 30)).available).toBe(21000 - 8000 - 5000)
+    expect(result.buckets.find((b) => b.bucket.uuid === 'retiro')!.contributed).toBeGreaterThanOrEqual(8000)
+    expect(result.contributions.filter((c) => c.date.getTime() === on(9, 30).getTime()).map((c) => c.amount)).toEqual([8000, 5000])
   })
 
   test('rule contributions fit what is left, custom shares first to go', () => {
@@ -108,9 +111,11 @@ describe('plan', () => {
     const result = projectPlan(data(), today, input({ includeRules: true, items: [laptop] }))
     const item = result.items[0]
     expect(item.fromBuckets).toBe(3000)
-    expect(item.before).toBe(12000)
-    expect(item.after).toBe(0)
-    expect(item.status).toBe('tight')
+    // After cycle-total Retiro (8k) + Viajes (5k) on the 2º ingreso, projected Disponible real is 8k;
+    // the wish still needs 12k from it, so the day goes negative.
+    expect(item.before).toBe(8000)
+    expect(item.after).toBe(-4000)
+    expect(item.status).toBe('short')
     expect(result.buckets.find((b) => b.bucket.uuid === 'viajes')!.drawn).toBe(3000)
   })
 
@@ -119,7 +124,7 @@ describe('plan', () => {
     const item = projectPlan(data(), today, input({ includeRules: true, items: [laptop] })).items[0]
     expect(item.draws[0].granted).toBe(5000)
     expect(item.drawCapped).toBe(true)
-    expect(item.after).toBe(12000 - 4000)
+    expect(item.after).toBe(8000 - 4000)
   })
 
   test('lo antes posible lands on the first payday that keeps every later one above zero', () => {

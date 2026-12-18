@@ -52,7 +52,7 @@ export function LoanEditForm({ loan, data, onDone }: { loan: Loan; data: MoneyDa
 
   const accountOptions = [
     { value: '', label: 'Elegir al pagar' },
-    ...selectable(data.accounts, [loan.pay_from_account_id]).filter(isLiquid).map((a) => ({ value: a.uuid, label: a.name })),
+    ...selectable(data.accounts, [loan.pay_from_account_id]).filter((a) => isLiquid(a) && a.currency === 'MXN').map((a) => ({ value: a.uuid, label: a.name })),
   ]
 
   function draft(uuid: string, field: keyof RowDraft, value: string) {

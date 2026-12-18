@@ -1,5 +1,5 @@
-import type { Account, RecurringItem, Transaction } from '../db/types'
-import { itemOccurrences } from './cycle'
+import type { Account, RecurringItem, RecurringOverride, Transaction } from '../db/types'
+import { isBillOccurrenceDone, itemOccurrences } from './cycle'
 import { dateToIso, daysBetween, isoToDate } from './dates'
 import { normalizeName } from './priceBook'
 import { roundMoney } from './money'
@@ -14,7 +14,7 @@ export interface StatementRow {
   description: string
   duplicate: 'exact' | 'possible' | null
   recurringName: string | null
-  /** The unregistered bill occurrence this charge pays, so saving it settles that reserve instead of adding to it. */
+  /** Open bill occurrence this charge can link to, so the spend reduces that reserve instead of stacking on it. */
   recurring: { id: string; occurrence: string; categoryId: string | null } | null
 }
 
@@ -58,6 +58,7 @@ export function classifyRow(
   transactions: Transaction[],
   recurring: RecurringItem[],
   accountId: string | null = null,
+  overrides: RecurringOverride[] = [],
 ): Pick<StatementRow, 'duplicate' | 'recurringName' | 'recurring'> {
   // Banks post a day or more after the purchase, so a movement typed by hand can sit a few days off.
   const near = transactions.filter(
@@ -68,14 +69,13 @@ export function classifyRow(
       Math.abs(daysBetween(isoToDate(tx.date), isoToDate(row.date))) <= DUPLICATE_WINDOW_DAYS,
   )
   const exact = near.some((tx) => tx.date === row.date && sameText(row.description, tx.notes))
-  const recorded = new Set(transactions.filter((tx) => tx.recurring_id && tx.occurrence).map((tx) => `${tx.recurring_id}|${tx.occurrence}`))
   const day = isoToDate(row.date)
   const from = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 2, 12)
   const to = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 3, 12)
   const occurrenceOf = (item: RecurringItem) =>
     itemOccurrences(item, from, to)
       .map(dateToIso)
-      .find((occurrence) => occurrence >= item.start_date && !recorded.has(`${item.uuid}|${occurrence}`))
+      .find((occurrence) => occurrence >= item.start_date && !isBillOccurrenceDone(item.uuid, occurrence, overrides))
   const bill = recurring.find((item) => {
     if (!item.active || item.type !== 'bill' || row.direction !== 'out') return false
     const nearAmount = item.amount === null || item.amount === row.amount
@@ -89,7 +89,11 @@ export function classifyRow(
   }
 }
 
-export function parseStatement(raw: string, context: { accounts: Account[]; transactions: Transaction[]; recurring: RecurringItem[] }, today: Date): ParsedStatement {
+export function parseStatement(
+  raw: string,
+  context: { accounts: Account[]; transactions: Transaction[]; recurring: RecurringItem[]; overrides?: RecurringOverride[] },
+  today: Date,
+): ParsedStatement {
   const envelope = readEnvelope(raw, 'parse_bank_statement')
   const data = envelope.data
   const warnings = [...envelope.warnings]
@@ -98,6 +102,7 @@ export function parseStatement(raw: string, context: { accounts: Account[]; tran
   const matchedAccountId = matches.length === 1 ? matches[0].uuid : null
   const list = data.transactions
   if (!Array.isArray(list) || list.length === 0) throw new AiParseError('El estado no trae movimientos.')
+  const overrides = context.overrides ?? []
   const rows: StatementRow[] = []
   list.forEach((entry, index) => {
     if (typeof entry !== 'object' || entry === null) throw new AiParseError(`El movimiento ${index + 1} no es un objeto.`)
@@ -111,7 +116,7 @@ export function parseStatement(raw: string, context: { accounts: Account[]; tran
     if (!direction) throw new AiParseError(`El movimiento ${index + 1} no dice si es cargo o abono.`)
     const description = asString(record.description) ?? ''
     const row = { date, amount: roundMoney(Math.abs(amount)), direction, description }
-    rows.push({ key: `${date}-${index}`, ...row, ...classifyRow(row, context.transactions, context.recurring, matchedAccountId) })
+    rows.push({ key: `${date}-${index}`, ...row, ...classifyRow(row, context.transactions, context.recurring, matchedAccountId, overrides) })
   })
   const periodStart = data.period_start === undefined ? null : isoDate(data.period_start)
   const periodEnd = data.period_end === undefined ? null : isoDate(data.period_end)

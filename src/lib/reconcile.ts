@@ -15,7 +15,7 @@ export function cashReviewDue(
   today: Date,
 ): CashReview[] {
   return accounts
-    .filter((account) => account.type === 'cash' && !account.archived)
+    .filter((account) => account.type === 'cash' && account.currency === 'MXN' && !account.archived)
     .map((account) => {
       const adjusted = transactions
         .filter((tx) => tx.type === 'adjustment' && tx.account_id === account.uuid)

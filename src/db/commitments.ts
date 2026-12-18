@@ -25,13 +25,42 @@ export async function deleteRecurring(item: RecurringItem, overrides: RecurringO
 }
 
 /** One override per occurrence: an existing row is updated in place. */
-export async function setOverride(existing: RecurringOverride | undefined, fields: Omit<RecurringOverride, 'uuid' | 'updated_at'>): Promise<void> {
-  const row = existing ? { ...existing, amount: fields.amount, updated_at: new Date().toISOString() } : newRecord<RecurringOverride>(fields)
+export async function setOverride(existing: RecurringOverride | undefined, fields: Omit<RecurringOverride, 'uuid' | 'updated_at'>): Promise<RecurringOverride> {
+  const row = existing
+    ? {
+        ...existing,
+        amount: fields.amount,
+        done: fields.done !== undefined ? fields.done : existing.done,
+        updated_at: new Date().toISOString(),
+      }
+    : newRecord<RecurringOverride>(fields)
   await writeAcross([{ store: 'recurring_overrides', put: [row] }])
+  return row
 }
 
 export async function removeOverride(existing: RecurringOverride): Promise<void> {
   await writeAcross([{ store: 'recurring_overrides', delete: [existing.uuid] }])
+}
+
+/** Keeps a bill occurrence open for more linked gastos. Returns the override row. */
+export async function ensureBillOccurrenceOpen(
+  item: RecurringItem,
+  occurrence: string,
+  existing: RecurringOverride | undefined,
+): Promise<RecurringOverride> {
+  if (existing?.done === true || existing?.done === false) return existing
+  const amount = existing?.amount ?? item.amount ?? 0
+  return setOverride(existing, { recurring_id: item.uuid, occurrence, amount, done: false })
+}
+
+/** Closes a bill occurrence so it no longer reserves or appears as pending. */
+export async function markBillOccurrenceDone(
+  item: RecurringItem,
+  occurrence: string,
+  existing: RecurringOverride | undefined,
+): Promise<RecurringOverride> {
+  const amount = existing?.amount ?? item.amount ?? 0
+  return setOverride(existing, { recurring_id: item.uuid, occurrence, amount, done: true })
 }
 
 const METHOD_FOR_ACCOUNT: Partial<Record<Account['type'], Transaction['payment_method']>> = {

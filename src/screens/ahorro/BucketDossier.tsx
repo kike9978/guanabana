@@ -6,13 +6,14 @@ import type { SavingsBucket } from '../../db/types'
 import type { MoneyData } from '../../db/useMoneyData'
 import { bucketBalance, bucketHistory, homeAccount, openingBalance, reservedBalance, setAsideThisCycle, targetPace, unassignedIn } from '../../lib/buckets'
 import { isoToDate } from '../../lib/dates'
-import { formatAmount, formatDate } from '../../lib/format'
+import { formatAmount, formatDate, formatMoney } from '../../lib/format'
 import { roundMoney } from '../../lib/money'
+import { actionSummary, rulesForBucket, triggerSummary } from '../../lib/savingsRules'
 import { BucketForm } from './BucketForm'
 import { MoveForm } from './MoveForm'
 import { DepositForm, FijarForm, FijarInAccountForm, RecognizeForm, ReleaseForm } from './ReserveForms'
 import { TransferForm } from './TransferForm'
-import { type Mode, money, SHARE_OPTIONS } from './shared'
+import { type Mode, money } from './shared'
 
 export function BucketDossier({ bucket, data, onClose }: { bucket: SavingsBucket; data: MoneyData; onClose: () => void }) {
   const [mode, setMode] = useState<Mode>('view')
@@ -132,12 +133,20 @@ export function BucketDossier({ bucket, data, onClose }: { bucket: SavingsBucket
             <span className={`mono${homeUnassigned < 0 ? ' text-amber' : ''}`}>{money(Math.abs(homeUnassigned))}</span>
           </div>
         )}
-        {bucket.income_share && (
-          <div className="readout">
-            <span className="dim">Con cada ingreso · {SHARE_OPTIONS.find((o) => o.value === bucket.income_share?.income)?.label}</span>
-            <span className="mono">{money(bucket.income_share.amount)}</span>
-          </div>
-        )}
+        {rulesForBucket(data.savingsRules, bucket.uuid).map((rule) => {
+          const detail =
+            rule.action.type === 'fixed' || rule.action.type === 'fixed_capped'
+              ? formatMoney(rule.action.amount, 'MXN')
+              : actionSummary(rule.action)
+          return (
+            <div className="readout" key={rule.uuid}>
+              <span className="dim">
+                {rule.enabled ? `Regla · ${triggerSummary(rule.trigger)}` : `Regla apagada · ${triggerSummary(rule.trigger)}`}
+              </span>
+              <span className="mono">{detail}</span>
+            </div>
+          )
+        })}
       </div>
 
       {mode === 'add' && (home ? <DepositForm bucket={bucket} home={home} data={data} onDone={done} /> : <MoveForm bucket={bucket} data={data} direction={1} onDone={done} />)}

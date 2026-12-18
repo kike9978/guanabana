@@ -2,7 +2,7 @@
 
 Local-first cashflow and savings app for anyone who lives in MXN and gets paid on a few income events a month: salary, freelance, or contract work.
 
-Everything is in MXN. Income is the MXN amount that landed; someone paid in another currency enters it already converted. The app has no currency conversion or exchange rates, because keeping a rate current is more tracking than it is worth.
+Home money is MXN. Income is the MXN amount that landed; someone paid in another currency enters it already converted. **Travel mode** is the exception: for a date window the user sets a trip currency and one editable rate (MXN per unit). Foreign cash and card spends logged in that currency convert to MXN for Disponible real as an estimate. There is no live day-rate feed.
 
 **Core promise:** Know what you really have, what is already promised, and what you can safely spend before your next income.
 
@@ -48,7 +48,7 @@ Reuse these. Do not invent a new layout for a new feature.
 | Requirements table | Required vs Current | Savings-rule check, “can I buy?”, CC payment vs bank, cheapest place vs last price |
 | Dossier | Right column: title, blurb, stat bars | Real-available breakdown, card detail, loan detail, scenario result, item price history |
 | Stat bars | Damage / penetration bars | Breakdown of Disponible real, budget pace, bucket progress, spend by type |
-| Series | Thin cyan meter, not a chart theme | Expense over time, unit price by date. One cyan series. Amber is the previous window only. |
+| Series | Thin cyan line or meter, not a chart theme | Expense over time is a line (week, month, or day). Unit price by date stays a meter. One cyan series. Amber is the previous window only. |
 | Command bar | X / Y / A verb row | Select, switch display, change assignment, share, add |
 | Resource cluster | GMP bottom-right | MXN liquid and buffer |
 
@@ -104,13 +104,13 @@ Four layers. Location is not purpose.
 
 | Layer | Examples | Question it answers |
 |---|---|---|
-| Accounts | Bank MXN, Cash MXN, Savings | Where does the money sit? |
+| Accounts | Bank MXN, Cash MXN (or trip currency), Savings | Where does the money sit? |
 | Buckets | Emergency, Retirement, Travel, plus any the user creates (Auto, Regalos) | Why is it reserved? |
 | Liabilities | Credit card A, B, car loan, personal loan, money borrowed from family | What is already owed? |
 | Events | Income, bills, due dates, loan installments, savings rules | What changes the future? |
 
 ```
-Liquid                  = Bank + Cash + Unassigned_Opening_Balance
+Liquid                  = Bank_MXN + Cash_MXN + toMxn(Foreign_Cash, Trip_Rate) + Unassigned_Opening_Balance
 CC_Reserve              = sum over all cards of max(0, balance − MSI_Unbilled)
 MSI_Unbilled            = MSI charges whose statement period has not opened yet
 Bills_Before_Next_Income = recurring bills due before the next income event
@@ -169,12 +169,14 @@ Reconciled_Liquid = Liquid after the user confirms the real balance of the incom
 Remainder = Reconciled_Liquid − Most_Recent_Income − Virtual_Buckets_In_Liquid − CC_Reserve
 Emergency_Contribution = max(0, Remainder)
 
-Retirement_Contribution = Most_Recent_Income × retirement_pct
+Retirement_Contribution = Cycle_Base × retirement_pct
+  Cycle_Base = (1st + 2nd income of the cycle) when retirement_base is cycle_total (default)
+             = Most_Recent_Income when retirement_base is this_income
 Travel_Contribution = min(travel_mxn, Most_Recent_Income − Retirement_Contribution)
 Short = max(0, Retirement + Travel − Real_Available)   (Real_Available after reconcile)
 ```
 
-The remainder subtracts money already in buckets and card debt, so a rule never reserves the same peso twice or treats owed money as leftover. Retirement is a share of the income, not of the whole balance. The share and the travel amount are settings, defaulting to 20% and 5,000 MXN.
+The remainder subtracts money already in buckets and card debt, so a rule never reserves the same peso twice or treats owed money as leftover. Savings rules are trigger → action rows (`savings_rules`). Triggers: main income slot (1er / 2º / ambos) or calendar (último día del mes, or day N). Actions: remainder, percent (+ base), fixed, fixed_capped, or Disponible real. Confirm still writes; Inicio prompts income and due calendar rules. Defaults stay income-based (Emergencia remainder, Retiro %, Viajes cap); the user can retarget any apartado’s rule in Editar. Calendar rules are not projected in Plan this pass.
 
 Only **main** incomes (`is_main`, asked on the Pagos fijos form; missing reads as main) set the pay cycle and the rule slots. A side income still projects and can be linked when it arrives, but it never cuts the cycle short or triggers a rule. Which income is 1st or 2nd comes from the active main income items sorted by day: the earliest is the first income, the next one the second. An income linked to a recurring item uses that item. Otherwise it matches the nearest payday. With a single payday it is always the first income, and with no schedule the user picks the rule. When any main income repeats weekly, the scheduled main-income dates alternate 1st, 2nd, 1st… in date order, counting from the earliest `start_date`. Every 2 weeks then behaves like a quincena, and a weekly payday gets both rules each fortnight. Only the main income category (**Ingreso principal**) or a scheduled main income triggers a rule. Loan repayments, side incomes, and other income never do.
 
@@ -188,21 +190,23 @@ Local SQLite (Capacitor) or IndexedDB (PWA). Export is encrypted JSON. Every dom
 
 | Table | Fields that matter |
 |---|---|
-| `accounts` | name, type (`checking` / `cash` / `savings` / `unassigned`), currency, current_balance, balance_date, archived |
+| `accounts` | name, type (`checking` / `cash` / `savings` / `unassigned`), currency (`MXN` or a trip currency on cash only), current_balance, balance_date, archived |
 | `categories` | key, name, kind (`expense` / `income`), parent_id (optional, one level only), archived |
-| `transactions` | date, type (`income` / `expense` / `transfer` / `cc_payment` / `adjustment`, a signed reconcile gap that stats ignore), amount, currency, account_id, category_id (a category or a subcategory), place_id, payment_method (`bank` / `cash` / `credit_card`), cc_id, notes, source (`manual` / `ai_manual` / `import`), msi_months (card expenses only; null or 1 = one payment), loan_id (the expense that handed over lent money; not spending). `amount` is always the MXN that landed. The MSI schedule is derived from the row and the card’s cut day, so it merges with its transaction. |
+| `transactions` | date, type (`income` / `expense` / `transfer` / `cc_payment` / `adjustment`, a signed reconcile gap that stats ignore), amount, currency, original_amount, fx_rate, fx_trip_id, account_id, category_id (a category or a subcategory), place_id, payment_method (`bank` / `cash` / `credit_card`), cc_id, notes, source (`manual` / `ai_manual` / `import`), msi_months (card expenses only; null or 1 = one payment), loan_id (the expense that handed over lent money; not spending). `amount` is the ledger move in the account or card currency (MXN for bank and cards; foreign minor units for trip cash). A card spend abroad stores the foreign charge in `original_amount` and the MXN estimate in `amount`, with `fx_rate`. The MSI schedule is derived from the row and the card’s cut day, so it merges with its transaction. |
+| `fx_trips` | name, currency (not MXN), rate_to_mxn (MXN centavos per 1 unit), start_date, end_date (null = open), archived |
 | `transaction_lines` | transaction_id, item_id, place_id, qty, unit, unit_price, line_total, currency |
 | `items` | name, normalized_name, default_unit, category_id, barcode (optional, local only) |
 | `places` | name, kind (`supermarket` / `market` / `convenience` / `other`), area |
 | `credit_cards` | name, limit, current_balance, statement_day, due_day, payment_strategy (`full` / `statement` / `minimum`), statement_balance (optional), minimum_payment (optional), statement_date (the cut both belong to), archived |
 | `loans` | name, direction (`borrowed` / `lent`), lender_label (short, no full names), principal, currency, interest (`none` / `fixed_rate` / `fixed_installment`), rate_annual, installment_amount, frequency (`monthly` / `biweekly` / `per_income` / `unscheduled`, no installments), income_slot (`first` / `second` / `both`, only for `per_income`), first_due_date, installment_count, pay_from_account_id, status (`active` / `paid` / `paused` / `written_off`, lent only) |
 | `loan_installments` | loan_id, due_date, amount, principal_part, interest_part, status (`scheduled` / `skipped` / `settled` / `superseded`), created_by, replaced_by. Paid and late are derived: an installment is paid when a transaction carries its `loan_installment_id` (or it is `settled`, paid before tracking), and late when it is unpaid past its due date. `superseded` rows were replaced by an extra payment and stay for undo. |
-| `savings_buckets` | name, target, target_date (optional), sort_order, archived, rule_type (`emergency` / `retirement` / `travel` / `custom`), account_id (null = bank or cash; a savings account = outside liquid), income_share (custom only, optional: `{income: first / second / both, amount}`). Balance is derived from `bucket_moves`. |
-| `bucket_moves` | bucket_id, amount (signed), date, reason, source (`manual` / `opening` / `first_income` / `second_income` / `bucket_transfer`), income_tx_id, transfer_id (pairs the two moves of a bucket-to-bucket transfer), tx_id (the account transfer that funded it), reverses_id (a move that cancels another). `opening` is money already set aside outside liquid accounts. |
+| `savings_buckets` | name, target, target_date (optional), sort_order, archived, rule_type (`emergency` / `retirement` / `travel` / `custom`), account_id (null = bank or cash; a savings account = outside liquid). Balance is derived from `bucket_moves`. Legacy `income_share` migrates into `savings_rules`. |
+| `savings_rules` | name, enabled, sort_order, bucket_id, system_key (`emergency` / `retirement` / `travel` / null), trigger (`main_income` + slot, or `calendar` + month_end / day), action (`remainder` / `percent`+base / `fixed` / `fixed_capped` / `real_available`). Confirm still writes; the rule only suggests. |
+| `bucket_moves` | bucket_id, amount (signed), date, reason, source (`manual` / `opening` / `first_income` / `second_income` / `bucket_transfer` / `calendar_rule`), income_tx_id, transfer_id, tx_id, reverses_id, rule_id + rule_period (calendar idempotency: `YYYY-MM` or `YYYY-MM-DD`). `opening` is money already set aside outside liquid accounts. |
 | `recurring_items` | name, amount, frequency (`monthly` / `weekly` / `once`, missing = monthly), interval (months 1, 2, 3, 6, 12, bills only above 1; weeks 1–4; missing = 1; ignored for `once`), due_day (`monthly` only; a one-time bill stores the day of its due date), start_date (sets the phase of the interval; a weekly item falls on its weekday; for `once`, the date it should be paid), issued_on (one-time bills: the day the invoice was generated; the reserve starts then), account_id, cc_id (bills only: paid with a card), category_id, type (`bill` / `income`) |
-| `recurring_overrides` | recurring_id, occurrence (ISO date), amount (MXN, ≥ 0). One per occurrence. Changes that date's reserve (bill) or expected amount (income) only; the registered transaction stays the record of what was paid or received. |
+| `recurring_overrides` | recurring_id, occurrence (ISO date), amount (MXN, ≥ 0), done (bills only: `true` closes the occurrence; `false` keeps it open for more linked expenses while the reserve is the remaining amount). One per occurrence. Changes that date's reserve (bill) or expected amount (income); linked expenses are the record of what was paid. |
 | `budgets` | category_id (a category or a subcategory), month (`YYYY-MM`, or null for every month), limit_mxn |
-| `settings` | buffer_mxn, cash_reviewed_at, rule_prompt_dismissed_at, first_income_rule, second_income_rule, plan (`{include_rules, in_tiempo}`) |
+| `settings` | buffer_mxn, cash_reviewed_at, rule_prompt_dismissed_at, calendar_rule_dismissed_at, plan (`{include_rules, in_tiempo}`), overdue_bills_from, bill_multi_expense_migrated, savings_rules_migrated. Legacy first/second_income_rule kept only so old backups open. |
 | `projection_scenarios` | name, amount, date, card_id, msi_months, income_monthly, daily_spend, extra_expenses. Migrated into `plan_items` and no longer written. |
 | `plan_items` | name, amount (the high end of a price range), amount_min (low end; null = exact price), target_date (null = lo antes posible; with a window, its first day), target_date_end (last day of a date window; null = one date), enabled, sort_order, payment_method (`bank` / `cash` / `credit_card`), card_id, msi_months, category_id, bucket_draws (`[{bucket_id, amount}]`), status (`planned` / `dropped`), tx_id (the purchase; bought while it exists), notes, source |
 | `planned_contributions` | bucket_id, amount, income_slot (`first` / `second` / `both`), enabled. Projection only; never a `bucket_move`. |
@@ -222,6 +226,8 @@ AI jobs, share events, and bucket moves are append-only.
 | Categories, subcategories | Match `uuid`. Similar names, or the same name under another parent, never auto-merge. Show the diff and ask. |
 | Price lines | Match `uuid`. A line never changes Real Available by itself. |
 | Buckets | Never auto-overwrite. Show the diff and ask. |
+| Savings rules | Never auto-overwrite. Show the diff and ask. |
+| FX trips | Never auto-overwrite. Show the diff and ask. |
 | Recurring overrides | Match `recurring_id` + `occurrence`. A different amount for the same date shows both and asks. Unknown ones are added. |
 | Plan items, planned contributions | Match `uuid`, keep newer `updated_at`. They are not money state. A draw or contribution for an unknown apartado is kept and ignored. |
 | Settings | Never auto-overwrite. Ask. |
@@ -313,8 +319,10 @@ AI jobs, share events, and bucket moves are append-only.
 - [x] **Pagos fijos** screen: income days and fixed bills (name, amount, day of month, account, category).
 - [x] Income cycle runs from the previous income day to the next one. Without income days it falls back to 15 days.
 - [x] Unpaid bills in the current cycle reduce Disponible real. Overdue ones stay reserved and show in amber, also after payday: unregistered occurrences up to 31 days before the cycle start keep reserving (never before `settings.overdue_bills_from`, the day this started). An overdue bill can be adjusted to 0 when it was never charged.
-- [x] An expense typed by hand offers the nearby unregistered bill occurrences (“¿Es un pago fijo?”, nothing preselected), and an AI statement row that looks like a bill is saved linked to it, so a bill is never reserved and spent twice.
-- [x] Registering a bill or income opens the prefilled form. The transaction carries `recurring_id` + `occurrence`, which marks that occurrence as done.
+- [x] An expense typed by hand offers the nearby open bill occurrences (“¿Es un pago fijo?”, nothing preselected), and an AI statement row that looks like a bill is saved linked to it, so a bill is never reserved and spent twice.
+- [x] Registering a bill or income opens the prefilled form. The transaction carries `recurring_id` + `occurrence`. Income still closes that occurrence. A bill stays open: several gastos can link to the same date (e.g. several tiendas → one supermercado); the reserve is the remaining amount until the user marks it listo.
+- [x] **Marcar como listo** on Próximos 14 días and Tiempo closes a bill occurrence. After a linked gasto that covers or passes the reserved amount, the expense form prompts to mark it listo (or leave it open).
+- [x] Legacy linked bill occurrences (before multi-expense) migrate once to `done: true` so they stay closed.
 - [x] Status strip meter shows progress toward the next income (“En N días”).
 - [x] Edit a recurring item, and income with an unknown amount (amount left empty).
 
@@ -328,7 +336,7 @@ Bills and income can repeat on a weekday or every few months, not only on one da
 - [x] The roster row says the rule in words: “Cada viernes”, “Cada 2 viernes · próximo 9 oct”, “Día 15 de cada mes”, “Cada 2 meses · día 10”. Day 29–31 clamps to short months and reads “Último día” when it is 31.
 - [x] Income repeats weekly (every 1 to 4 weeks) or monthly only. Longer repeats are for bills, so an income cycle is never longer than a month.
 - [x] One occurrence helper in `src/lib/cycle.ts` drives the income cycle, bill commitments, Tiempo, Próximos 14 días, and the projection. No second schedule path.
-- [x] A weekly bill can fall more than once in a cycle. Every unpaid occurrence before the next income reserves, and each registers on its own (`occurrence` is the date).
+- [x] A weekly bill can fall more than once in a cycle. Every open occurrence before the next income reserves its remaining amount, and each links on its own (`occurrence` is the date).
 - [x] Monthly income equivalent for sliders, scenarios, and budget percent = amount × occurrences per year ÷ 12 (weekly 52, every 2 weeks 26). The projection engine uses the real dates, so a month with five Fridays gets five paydays.
 - [x] Pago programado matches within half the interval for weekly repeats (±3 days weekly, ±7 every 2 weeks) and keeps ±10 days for monthly.
 - [x] Editing the repeat applies from the next occurrence. Registered occurrences keep their link. Before saving, the edit lists any overdue unregistered occurrence under the old rule and asks to register it first or let it go, and shows the change in Disponible real. It never drops a reserve without asking.
@@ -339,26 +347,26 @@ Bills and income can repeat on a weekday or every few months, not only on one da
 
 A bill that does not repeat: a tax invoice, a one-off fee. It is still a bill. `frequency: once`, `issued_on` is the day it was generated, and `start_date` is the date it should be paid. The same occurrence helper, register form, and projection pay it. It is not a second money path.
 
-- [x] **Se repite: Una vez** on Pagos fijos (bills only). The form asks **Generado el** (defaults to today) and **Fecha límite**. The amount is required. The roster reads “Una vez · generado 30 sep” and shows the due date; a past unpaid date is amber, and a registered one reads “Pagada”.
+- [x] **Se repite: Una vez** on Pagos fijos (bills only). The form asks **Generado el** (defaults to today) and **Fecha límite**. The amount is required. The roster reads “Una vez · generado 30 sep” and shows the due date; a past unpaid date is amber, and a closed one (`done`) reads “Pagada”.
 - [x] An unpaid one-time bill lowers Disponible real from `issued_on`, even when the due date is after the next income. It is `Invoices_Outstanding` (“− Facturas por pagar”), not part of Bills_Before_Next_Income, so it is not reserved twice.
 - [x] A future `issued_on` does not reserve today. The reserve starts on that day. Once the due date passes unpaid, it stays reserved and shows in amber.
-- [x] Registering it uses the same prefilled expense. `occurrence` is the due date. The saved amount is what was paid. After that the reserve is gone.
-- [x] The projection keeps the reserve until the due date, then treats it as paid. Disponible real does not drop a second time on that date.
+- [x] Registering it uses the same prefilled expense. `occurrence` is the due date. Linked amounts reduce the remaining reserve; **Marcar como listo** closes it.
+- [x] The projection keeps the remaining reserve until the due date, then treats it as paid. Disponible real does not drop a second time on that date.
 - [x] Existing rows have no `once` frequency, so nothing moves on upgrade.
 
 ### Adjust one occurrence
 
-Recurring items are never registered automatically. Each occurrence stays a reserve until the user opens it and saves the prefilled form. When one occurrence is known to differ (this month's CFE is 1,340, not 900), the user can change that reserve ahead of time without touching the item's usual amount.
+Recurring items are never registered automatically. Each bill occurrence stays a reserve until the user marks it listo (linked gastos only reduce the remaining amount). When one occurrence is known to differ (this month's CFE is 1,340, not 900), the user can change that reserve ahead of time without touching the item's usual amount.
 
-- [x] **Ajustar este pago** on an unregistered bill occurrence from today on (Próximos 14 días and the Tiempo day panel) asks for the amount of that date only. It shows the usual amount, the new one, and the change in Disponible real before confirm.
+- [x] **Ajustar este pago** on an open bill occurrence from today on (Próximos 14 días and the Tiempo day panel) asks for the amount of that date only. It shows the usual amount, the new one, and the change in Disponible real before confirm.
 - [x] Confirm writes one `recurring_overrides` row keyed by `recurring_id` + `occurrence`. It writes no transaction and moves no balance. Only the reserve for that date changes.
-- [x] The override feeds the same commitment path: Bills_Before_Next_Income, Tiempo, Próximos 14 días, and the projection use it instead of the item amount. No second money path.
-- [x] Registering that occurrence prefills the form with the override. The saved amount is still what the user types.
+- [x] The override feeds the same commitment path: Bills_Before_Next_Income, Tiempo, Próximos 14 días, and the projection use remaining (override or usual minus linked spends). No second money path.
+- [x] Registering against that occurrence prefills the form with the remaining amount. The saved amount is still what the user types.
 - [x] An item without a usual amount can get an override, so one occurrence of a variable bill reserves while the others do not.
-- [x] Rows with an override show both amounts (“1,340 MXN · normalmente 900”). **Quitar ajuste** restores the usual amount after the same preview.
-- [x] An override of 0 is allowed and reads “Sin cargo este periodo”. It reserves nothing and stays pending until registered or the ajuste is removed.
+- [x] Rows with an override show both amounts (“1,340 MXN · normalmente 900”). Partial links read as restante. **Quitar ajuste** restores the usual amount after the same preview.
+- [x] An override of 0 is allowed and reads “Sin cargo este periodo”. It reserves nothing and stays pending until marked listo or the ajuste is removed.
 - [x] Editing the item's usual amount never changes existing overrides. Editing its repeat lists overrides on dates that no longer occur and asks before dropping them.
-- [x] Registered occurrences cannot be adjusted; the registered movement is the record. Past income occurrences cannot be adjusted either. An overdue bill can, so one that was never charged can be set to 0.
+- [x] Closed (`done`) bill occurrences cannot be adjusted; linked movements are the record. Past income occurrences cannot be adjusted either. An overdue open bill can, so one that was never charged can be set to 0.
 
 ### Adjust one income occurrence
 
@@ -450,8 +458,8 @@ Apartar reserves pesos that already sit in Banco, Efectivo, or Saldo sin origen,
 - [x] Archive only at a zero balance, like accounts. To archive a bucket with money, withdraw it first (with a reason) or move it to another bucket in one confirmed step that writes two moves (`source: bucket_transfer`, shared `transfer_id`). Archived buckets leave the cards and Inicio, and can be restored from Archivados.
 - [x] Moving between a liquid bucket and one in a savings account shows the Disponible real change before confirm.
 - [x] The three system buckets can be renamed and have their target changed, but not archived, because the income rules point at them.
-- [x] The first- and second-income rules keep their fixed targets (Emergencia; Retiro and Viajes).
-- [x] Letting a rule send part of an income to a custom bucket goes through the same confirm step. A custom bucket can set “Con cada ingreso” (1er, 2º, or ambos) and a fixed MXN amount. That rule then shows it as an editable line after the system buckets; the moves use the rule’s source, count in the shortfall, and “Ajustar a lo que alcanza” cuts custom lines after the system ones. Archived buckets drop out.
+- [x] System and custom rules live in `savings_rules` (trigger → action). Each apartado’s Editar picks disparo (ingreso or fecha) and acción (sobrante, %, fijo, tope, Disponible real). Ajustes only keeps the colchón. Due calendar rules prompt on Inicio; apply writes `calendar_rule` moves tagged with `rule_id` + `rule_period`.
+- [x] Letting a rule send part of an income to a custom bucket goes through the same confirm step. A custom bucket can set “Con cada ingreso” (1er, 2º, or ambos) and a fixed MXN amount as a `savings_rule`. That rule then shows it as an editable line after the system buckets; the moves use the rule’s source, count in the shortfall, and “Ajustar a lo que alcanza” cuts custom lines after the system ones. Archived buckets drop out.
 - [ ] Payloads and share links carry the bucket name and amounts only.
 
 ### Add income
@@ -472,7 +480,7 @@ Apartar reserves pesos that already sit in Banco, Efectivo, or Saldo sin origen,
 ### Second-income rule
 
 - [x] Reconcile the balance the same way.
-- [x] Compute retirement (default 20% of the income) and travel (default 5,000 MXN, capped by what remains of the income).
+- [x] Compute retirement (default 20% of 1er+2º of the cycle) and travel (default 5,000 MXN, capped by what remains of the 2º paycheck).
 - [x] Check against Real Available after reconcile, which already subtracts bills, card reserve, loan installments, buckets, and buffer before the next income.
 - [x] If short, offer: edit either amount, “Ajustar a lo que alcanza” (travel drops first, then retirement), skip, or move anyway.
 - [x] Only confirmation writes the virtual transfers.
@@ -547,7 +555,7 @@ Plan_Available(d) = Base(d) − Σ (Item_Cost(d) − Item_Covered(d)) over activ
 
 - [x] `plan_items` and `planned_contributions` stores. A wish never needs an apartado: **Usar apartados** starts empty.
 - [x] Saved scenarios from ¿Puedo comprarlo? migrate once into disabled wishes (name, amount, date, card, MSI). Their slider values are not kept. **Guardar escenario** becomes **Agregar al plan**.
-- [x] Rules come before wishes. With **Incluir reglas de ahorro** on (the default, `settings.plan.include_rules`), each projected 2nd income adds Retiro (income × `retirement_pct`) and Viajes (`min(travel_mxn, income − Retiro)`), every projected income adds the custom `income_share` lines of its slot, then the planned contributions. All of them go through `fitInOrder` against the projected Disponible real of that payday, exactly like “Ajustar a lo que alcanza”. The first-income sweep to Emergencia is not projected: it would hide slack.
+- [x] Rules come before wishes. With **Incluir reglas de ahorro** on (the default, `settings.plan.include_rules`), each projected income expands matching `savings_rules` (2nd: Retiro % of cycle or paycheck + Viajes cap; customs: fixed), then the planned contributions. All of them go through `fitInOrder` against the projected Disponible real of that payday, exactly like “Ajustar a lo que alcanza”. The first-income sweep to Emergencia is not projected: it would hide slack.
 - [x] Every contribution lowers projected Disponible real and raises that apartado’s projected balance, whether it sits in bank, cash, or an Ahorro account (the plan assumes you deposit it). Every draw raises projected Disponible real by what it covers. No second formula: with no wishes and no contributions the Plan equals ¿Puedo comprarlo?’s base line.
 - [x] A draw is capped by the apartado’s projected balance from the wish’s date on, after the draws of wishes above it. A capped draw shows amber with what fits.
 - [x] With a card, the draw covers the charges as they enter the reserve (the whole purchase without MSI, one monthly charge with MSI) until it runs out.
@@ -588,7 +596,7 @@ Window chips use the section rail: ciclo de ingreso, mes, 3 meses, 12 meses.
 - [x] Hero on Estadísticas: **Total gastado** in the selected window, tabular, `--cyan-bright`, with the previous window and the change beside it. The income cycle runs from the last payday to the next (the last 15 days without a schedule); 3 and 12 months end with the current month.
 - [x] Stats count expenses only. Transfers, card payments, and `adjustment` rows never count as spending.
 - [x] Spend by category (the expense type) as horizontal stat bars, longest bar at the top, amount and share labeled.
-- [x] Spend over time as one cyan series (week buckets inside a cycle or a month, month buckets for 3 and 12 months). Amber draws the previous window only, as a tick on each column. On narrow screens a 12-column series drops the per-column figures.
+- [x] Spend over time as one cyan line. A cycle or a month uses week points; 3 and 12 months use month points; Día uses one point per day through today, or through the last expense if that date is later. Amber is the previous window at the same offset. Tap a point to read it, and the amount to open those movements.
 - [x] A category over its Phase 3 budget uses `--heat` on that bar. Other categories stay cyan. No per-category rainbow. Windows that are not one calendar month compare against the monthly limits prorated by day.
 - [x] Spend by payment method: bank, cash, credit card, three bars.
 - [x] Tap a category bar that has subcategories to open its dossier: the same stat bars, one per subcategory, plus **Sin subcategoría** for spend booked on the parent. The bars sum to the parent total.
@@ -747,6 +755,26 @@ Same six steps and the same envelope. Each task is a local template plus a valid
 - [ ] `savings_recommendation` — suggests emergency, retirement, and travel amounts. The app rechecks bills, CC due, and buffer, then offers reduce / skip / move anyway. Only confirm writes transfers.
 
 **Done when:** Each task has a template, a validator, a preview, and a test paste that fails closed.
+
+---
+
+## Travel mode
+
+When the user is abroad, expenses may be in another currency: cash in that currency, and card purchases billed later in MXN. Disponible real still answers in MXN, using one trip rate as an estimate.
+
+```
+Liquid += toMxn(Foreign_Cash_Balance, Trip.rate_to_mxn)   // only while a trip covers today
+Card abroad: amount = toMxn(original_amount, rate)         // debt and reserve stay MXN
+```
+
+- [x] **Viajes** in the ≡ menu: create a trip with name, currency, rate (MXN per 1 unit), start, optional end. Edit the rate anytime. Archive when done.
+- [x] Cash account can be created in a trip currency. Balance is held in that currency; without an active trip rate it does not enter Disponible real.
+- [x] On a date covered by a trip, Gasto with TDC or that cash accepts the foreign amount. Card writes `original_amount` + MXN `amount` + `fx_rate`. Cash moves the foreign balance. Rate on the form is editable for that movement.
+- [x] Transfers only between same currency. Income, card payments, loans, bills, and apartados stay MXN accounts.
+- [x] Inicio marks Disponible real **estimado** when foreign cash is included; breakdown and chips separate trip cash. Neutral copy when cash has no rate yet.
+- [x] Movimientos shows foreign amount and MXN estimate for card trip spends.
+
+**Done when:** A USD cash float and a TDC dinner on a trip both move Disponible real by the trip rate, and editing the trip rate updates the estimate for new logs without rewriting history (per-movement `fx_rate` stays).
 
 ---
 

@@ -1,6 +1,7 @@
+import type { CurrencyCode } from '../db/types'
 import { toPesos, type Cents } from './money'
 
-export type Currency = 'MXN'
+export type Currency = CurrencyCode
 
 const LOCALE = 'es-MX'
 

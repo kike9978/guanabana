@@ -109,12 +109,12 @@ export function LoanForm({ data, onDone }: { data: MoneyData; onDone: () => void
   const paydays = monthlyIncomeSlots(data.recurring)
   const slotOptions: { value: IncomeSlot; label: string }[] = weeklyPay
     ? [
-        { value: 'first', label: '1er ingreso' },
+        { value: 'first', label: '1º ingreso' },
         { value: 'second', label: '2º ingreso' },
         { value: 'both', label: 'Cada ingreso' },
       ]
     : [
-        ...(paydays[0] ? [{ value: 'first' as const, label: paydays.length > 1 ? `1er ingreso · día ${paydays[0].due_day}` : `Mi ingreso · día ${paydays[0].due_day}` }] : []),
+        ...(paydays[0] ? [{ value: 'first' as const, label: paydays.length > 1 ? `1º ingreso · día ${paydays[0].due_day}` : `Mi ingreso · día ${paydays[0].due_day}` }] : []),
         ...(paydays[1] ? [{ value: 'second' as const, label: `2º ingreso · día ${paydays[1].due_day}` }, { value: 'both' as const, label: 'Cada ingreso' }] : []),
       ]
   const paydayPlan = {
@@ -133,7 +133,7 @@ export function LoanForm({ data, onDone }: { data: MoneyData; onDone: () => void
     ? newLoanPreview(data, now, name.trim() || 'Nuevo', pending, { dailySpend: habitualDailySpend(data.transactions, now).perDay })
     : null
 
-  const liquidAccounts = selectable(data.accounts).filter(isLiquid)
+  const liquidAccounts = selectable(data.accounts).filter((a) => isLiquid(a) && a.currency === 'MXN')
   const accountOptions = [{ value: '', label: 'Elegir al pagar' }, ...liquidAccounts.map((a) => ({ value: a.uuid, label: a.name }))]
 
   const sourceValue = source ?? accountId

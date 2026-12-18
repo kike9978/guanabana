@@ -1,4 +1,5 @@
-import type { Transaction } from '../db/types'
+import type { Account, Transaction } from '../db/types'
+import { isMxn } from './fx'
 
 export interface BalanceEffect {
   store: 'accounts' | 'credit_cards'
@@ -16,7 +17,11 @@ function required(id: string | null, field: string): string {
   return id
 }
 
-export function balanceEffects(tx: Transaction): BalanceEffect[] {
+/**
+ * Ledger delta for each balance. `amount` is always in the currency of the account or card it touches.
+ * Card debt and MXN accounts stay in MXN; a foreign cash account moves in that currency's minor units.
+ */
+export function balanceEffects(tx: Transaction, accounts: Account[] = []): BalanceEffect[] {
   switch (tx.type) {
     case 'expense':
       return tx.cc_id
@@ -24,11 +29,21 @@ export function balanceEffects(tx: Transaction): BalanceEffect[] {
         : [{ store: 'accounts', uuid: required(tx.account_id, 'account_id'), delta: -tx.amount }]
     case 'income':
       return [{ store: 'accounts', uuid: required(tx.account_id, 'account_id'), delta: tx.amount }]
-    case 'transfer':
+    case 'transfer': {
+      const fromId = required(tx.account_id, 'account_id')
+      const toId = required(tx.to_account_id, 'to_account_id')
+      if (accounts.length > 0) {
+        const from = accounts.find((a) => a.uuid === fromId)
+        const to = accounts.find((a) => a.uuid === toId)
+        if (from && to && from.currency !== to.currency) {
+          throw new Error('Transfer currencies must match')
+        }
+      }
       return [
-        { store: 'accounts', uuid: required(tx.account_id, 'account_id'), delta: -tx.amount },
-        { store: 'accounts', uuid: required(tx.to_account_id, 'to_account_id'), delta: tx.amount },
+        { store: 'accounts', uuid: fromId, delta: -tx.amount },
+        { store: 'accounts', uuid: toId, delta: tx.amount },
       ]
+    }
     case 'cc_payment':
       return [
         { store: 'accounts', uuid: required(tx.account_id, 'account_id'), delta: -tx.amount },
@@ -39,4 +54,9 @@ export function balanceEffects(tx: Transaction): BalanceEffect[] {
         ? [{ store: 'credit_cards', uuid: tx.cc_id, delta: tx.amount }]
         : [{ store: 'accounts', uuid: required(tx.account_id, 'account_id'), delta: tx.amount }]
   }
+}
+
+/** Card payments and bank transfers stay in MXN; foreign cash never pays a card from this form path. */
+export function assertMxnPaymentAccount(account: Account | undefined): void {
+  if (account && !isMxn(account.currency)) throw new Error('Foreign cash cannot pay a card or receive MXN income')
 }

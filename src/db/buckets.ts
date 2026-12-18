@@ -11,6 +11,7 @@ export const BUCKET_SOURCE_LABEL: Record<BucketMoveSource, string> = {
   second_income: 'Regla del segundo ingreso',
   bucket_transfer: 'Entre apartados',
   opening: 'Saldo ya apartado',
+  calendar_rule: 'Regla de fecha',
 }
 
 export function isSystemBucket(bucket: SavingsBucket): boolean {
@@ -259,6 +260,50 @@ export async function applyIncomeRule(fields: {
   const records = adjustment ? [adjustment, ...transfers] : transfers
   if (records.length === 0 && rows.length === 0) return
   await recordManyWithBucketMoves(records, rows)
+}
+
+/**
+ * Applies a calendar savings rule. Same liquid vs Ahorro transfer behavior as income rules; tagged with
+ * rule_id + rule_period so the same period never applies twice.
+ */
+export async function applyCalendarRule(fields: {
+  ruleId: string
+  period: string
+  fundingAccount: Account
+  accounts: Account[]
+  moves: RuleMove[]
+}): Promise<void> {
+  const date = todayIso()
+  const moves = fields.moves.filter((move) => move.amount > 0)
+  const transfers: Transaction[] = []
+  const rows = moves.map((move) => {
+    const target = ruleTransferTarget(move.bucket, fields.fundingAccount, fields.accounts)
+    const transfer = target
+      ? draftTransaction({
+          type: 'transfer',
+          amount: move.amount,
+          date,
+          account_id: fields.fundingAccount.uuid,
+          to_account_id: target.uuid,
+          bucket_id: move.bucket.uuid,
+          notes: `Al apartado ${move.bucket.name}`,
+        })
+      : null
+    if (transfer) transfers.push(transfer)
+    return newRecord<BucketMove>({
+      bucket_id: move.bucket.uuid,
+      amount: move.amount,
+      reason: move.reason,
+      source: 'calendar_rule',
+      date,
+      income_tx_id: null,
+      tx_id: transfer?.uuid ?? null,
+      rule_id: fields.ruleId,
+      rule_period: fields.period,
+    })
+  })
+  if (transfers.length === 0 && rows.length === 0) return
+  await recordManyWithBucketMoves(transfers, rows)
 }
 
 export async function updateBucket(

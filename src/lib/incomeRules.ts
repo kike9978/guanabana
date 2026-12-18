@@ -145,7 +145,7 @@ export function ruleMoves(txId: string, moves: BucketMove[]): BucketMove[] {
 
 export const RULE_SOURCE = { first: 'first_income', second: 'second_income' } as const
 
-export const RULE_LABEL: Record<IncomeRule, string> = { first: '1er ingreso', second: '2º ingreso' }
+export const RULE_LABEL: Record<IncomeRule, string> = { first: '1º ingreso', second: '2º ingreso' }
 
 export function ruleApplied(txId: string, rule: IncomeRule | null, moves: BucketMove[]): boolean {
   const own = ruleMoves(txId, moves)
@@ -203,7 +203,10 @@ export function planFirstIncome(input: FirstRuleInput): FirstRulePlan {
 
 export interface SecondRuleInput {
   income: number
+  /** Paired 1er ingreso when retirement uses cycle_total. */
+  priorIncome?: number
   retirementPct: number
+  retirementBase?: 'this_income' | 'cycle_total'
   travelMax: number
   available: number
 }
@@ -216,7 +219,9 @@ export interface SecondRulePlan extends SecondRuleInput {
 }
 
 export function planSecondIncome(input: SecondRuleInput): SecondRulePlan {
-  const retirement = roundMoney(Math.max(0, input.income * input.retirementPct))
+  const prior = input.priorIncome ?? 0
+  const base = (input.retirementBase ?? 'cycle_total') === 'cycle_total' ? input.income + prior : input.income
+  const retirement = roundMoney(Math.max(0, base * input.retirementPct))
   const travel = roundMoney(Math.max(0, Math.min(input.travelMax, input.income - retirement)))
   return { ...input, retirement, travel, ...shortfall(retirement, travel, input.available) }
 }

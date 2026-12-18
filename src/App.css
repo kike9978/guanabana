@@ -627,6 +627,144 @@
   }
 }
 
+.line-series {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.line-readout {
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  width: 100%;
+  text-align: left;
+}
+
+.line-readout > .dim {
+  white-space: nowrap;
+}
+
+.line-figures {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 var(--space-3);
+  margin-left: auto;
+  max-width: 100%;
+  text-align: right;
+}
+
+.line-figures > * {
+  white-space: nowrap;
+}
+
+.line-plot {
+  position: relative;
+  height: 140px;
+  cursor: crosshair;
+  user-select: none;
+}
+
+.line-plot svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.line-plot svg:focus-visible {
+  outline: 1px solid var(--line-strong);
+  outline-offset: 2px;
+}
+
+.line-current,
+.line-previous,
+.line-zero {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.line-current {
+  stroke: var(--cyan);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.line-previous {
+  stroke: var(--amber);
+  stroke-width: 1px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.line-zero {
+  stroke: var(--line-faint);
+  stroke-width: 1px;
+}
+
+.line-guide,
+.line-marker {
+  position: absolute;
+  pointer-events: none;
+}
+
+.line-guide {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line);
+}
+
+.line-marker {
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  border-radius: 50%;
+  background: var(--cyan-bright);
+}
+
+.line-marker-quiet {
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  background: var(--cyan);
+}
+
+.line-marker-previous {
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  background: var(--amber);
+}
+
+.line-axis {
+  position: relative;
+  height: 1.2em;
+  color: var(--ink-dim);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.line-axis span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+
+.line-axis span.is-start {
+  transform: none;
+}
+
+.line-axis span.is-end {
+  transform: translateX(-100%);
+}
+
+.line-axis span.is-mid {
+  transform: translateX(-50%);
+}
+
 /* Grade cards */
 
 .grade-row {
@@ -964,6 +1102,14 @@ button.calendar-day {
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
   color: var(--cyan);
+}
+
+.panel-verb[aria-pressed='false'] {
+  color: var(--ink-dim);
+}
+
+.panel-verb[aria-pressed='true'] {
+  color: var(--cyan-bright);
 }
 
 .verb-danger {

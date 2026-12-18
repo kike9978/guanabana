@@ -57,15 +57,19 @@ export interface AddPrefill {
   loan_installment_id?: string
   income_tx_id?: string
   rule?: 'first' | 'second'
+  /** Calendar savings rule to apply (with rule_period). */
+  savings_rule_id?: string
+  rule_period?: string
 }
 
-export type SubScreen = 'accounts' | 'commitments' | 'loans' | 'settings'
+export type SubScreen = 'accounts' | 'commitments' | 'loans' | 'settings' | 'travel'
 
 export const SUB_SCREEN_LABEL: Record<SubScreen, string> = {
   accounts: 'Cuentas',
   commitments: 'Pagos programados',
   loans: 'Préstamos',
   settings: 'Ajustes',
+  travel: 'Viajes',
 }
 
 /** The ≡ menu: setup screens that belong to no single tab. */
@@ -73,6 +77,7 @@ export const MENU_SCREENS: { id: SubScreen; label: string; hint: string }[] = [
   { id: 'accounts', label: 'Cuentas y tarjetas', hint: 'Saldos, tarjetas y ajustes de saldo' },
   { id: 'commitments', label: 'Pagos programados', hint: 'Días de ingreso, pagos que se repiten y pagos únicos' },
   { id: 'loans', label: 'Préstamos', hint: 'Lo que debes y lo que te deben' },
+  { id: 'travel', label: 'Viajes', hint: 'Tipo de cambio y fechas para gastos en otra moneda' },
   { id: 'settings', label: 'Ajustes y respaldo', hint: 'Colchón, reglas, categorías y respaldo' },
 ]
 

@@ -7,6 +7,7 @@ const SCREEN_SLUG: Record<SubScreen, string> = {
   accounts: 'cuentas',
   commitments: 'pagos-fijos',
   loans: 'prestamos',
+  travel: 'viajes',
   settings: 'ajustes',
 }
 

@@ -8,6 +8,7 @@ import { useMoneyData } from '../db/useMoneyData'
 import { CcPaymentForm } from './add/CcPaymentForm'
 import { ExpenseForm } from './add/ExpenseForm'
 import { IncomeForm } from './add/IncomeForm'
+import { CalendarRuleForm } from './add/CalendarRuleForm'
 import { IncomeRuleForm } from './add/IncomeRuleForm'
 import { TransferForm } from './add/TransferForm'
 import { LoanForm } from './loans/LoanForm'
@@ -50,7 +51,8 @@ export function AddScreen({
               {type === 'income' && <IncomeForm {...formProps} />}
               {type === 'transfer' && <TransferForm {...formProps} />}
               {type === 'cc_payment' && <CcPaymentForm {...formProps} />}
-              {type === 'savings_rule' && <IncomeRuleForm {...formProps} />}
+              {type === 'savings_rule' &&
+                (prefill?.savings_rule_id ? <CalendarRuleForm {...formProps} /> : <IncomeRuleForm {...formProps} />)}
               {type === 'loan' && <LoanForm data={data} onDone={onDone} />}
               {type === 'refund' && <ExpenseForm {...formProps} refundMode />}
               {type === 'recurring' && <RecurringForm kind="bill" data={data} prefill={prefill} onDone={onDone} onPlanWish={onPlanWish} />}

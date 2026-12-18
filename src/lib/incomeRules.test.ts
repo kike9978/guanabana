@@ -79,15 +79,42 @@ describe('first-income rule', () => {
 })
 
 describe('second-income rule', () => {
-  test('retirement is a share of the income, travel is capped by what is left of it', () => {
-    const plan = planSecondIncome({ income: 20000, retirementPct: 0.2, travelMax: 5000, available: 15000 })
-    expect(plan.retirement).toBe(4000)
+  test('retirement defaults to a share of the cycle (1er + 2º), travel is capped by what is left of this paycheck', () => {
+    const plan = planSecondIncome({
+      income: 20000,
+      priorIncome: 20000,
+      retirementPct: 0.2,
+      retirementBase: 'cycle_total',
+      travelMax: 5000,
+      available: 15000,
+    })
+    expect(plan.retirement).toBe(8000)
     expect(plan.travel).toBe(5000)
     expect(plan.short).toBe(0)
   })
 
+  test('this_income base keeps retirement on the paycheck alone', () => {
+    const plan = planSecondIncome({
+      income: 20000,
+      priorIncome: 20000,
+      retirementPct: 0.2,
+      retirementBase: 'this_income',
+      travelMax: 5000,
+      available: 15000,
+    })
+    expect(plan.retirement).toBe(4000)
+    expect(plan.travel).toBe(5000)
+  })
+
   test('a small income caps travel at what remains', () => {
-    const plan = planSecondIncome({ income: 5000, retirementPct: 0.2, travelMax: 5000, available: 10000 })
+    const plan = planSecondIncome({
+      income: 5000,
+      priorIncome: 0,
+      retirementPct: 0.2,
+      retirementBase: 'this_income',
+      travelMax: 5000,
+      available: 10000,
+    })
     expect(plan.travel).toBe(4000)
   })
 

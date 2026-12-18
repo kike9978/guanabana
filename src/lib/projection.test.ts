@@ -37,6 +37,7 @@ function data(extra: Partial<MoneyData> = {}): MoneyData {
     lines: [],
     items: [],
     places: [],
+    fxTrips: [],
     accounts: [bank],
     cards: [],
     categories: [],
@@ -46,6 +47,7 @@ function data(extra: Partial<MoneyData> = {}): MoneyData {
     loans: [],
     installments: [],
     buckets: [],
+    savingsRules: [],
     bucketMoves: [],
     budgets: [],
     settings: { buffer_mxn: 1000 } as Settings,
@@ -159,7 +161,12 @@ describe('projection', () => {
 
   test('paid events are not counted twice', () => {
     const paidRent = { uuid: 't', type: 'expense', recurring_id: 'rent', occurrence: '2026-10-01', date: '2026-09-28', amount: 8000 }
-    const paid = data({ transactions: [paidRent as never], accounts: [{ ...bank, current_balance: 2000 }] })
+    const done = { ...base, uuid: 'o', recurring_id: 'rent', occurrence: '2026-10-01', amount: 8000, done: true }
+    const paid = data({
+      transactions: [paidRent as never],
+      overrides: [done],
+      accounts: [{ ...bank, current_balance: 2000 }],
+    })
     expect(projectedAvailable(paid, today, on(10, 2))).toBe(2000 + 20000 - 1000)
   })
 })

@@ -1,10 +1,13 @@
 import { Fragment, useState } from 'react'
 import type { AddPrefill, AddType, SubScreen } from '../app/navigation'
 import { FooterHint, Panel, Rail, StatBar } from '../components/hud'
+import { reportError, SAVE_FAILED } from '../app/errors'
 import { AdjustOccurrenceForm } from '../components/AdjustOccurrenceForm'
 import { OpeningBalancePanel } from '../components/OpeningBalancePanel'
 import { StageHeader } from '../components/StageHeader'
 import { findOpeningAccount, isLiquid } from '../db/accounts'
+import { isForeignCash, isHomeLiquid, isMxn } from '../lib/fx'
+import { markBillOccurrenceDone } from '../db/commitments'
 import { FieldError } from '../components/fields'
 import { backupReminderDue, lastBackupAt, snoozeBackupReminder } from '../db/backupReminder'
 import { hideSetup, setupHidden, skippedSetupSteps, skipSetupStep } from '../db/setupState'
@@ -16,6 +19,7 @@ import { useMoneyData, useMoneySnapshot, type MoneyData } from '../db/useMoneyDa
 import { bucketBalance } from '../lib/buckets'
 import { daysBetween, isoToDate, todayIso } from '../lib/dates'
 import { pendingRuleIncomes, RULE_LABEL, type PendingRule } from '../lib/incomeRules'
+import { dueCalendarRules, triggerSummary, type DueCalendarRule } from '../lib/savingsRules'
 import { cashReviewDue, type CashReview } from '../lib/reconcile'
 import { ReconcileForm } from './cuentas/ReconcileForm'
 import { formatAmount, formatDate, formatMoney } from '../lib/format'
@@ -38,7 +42,9 @@ const SETUP_TARGET: Record<SetupStepId, { kind: 'add'; to: AddType } | { kind: '
 }
 
 function sumType(accounts: Account[], type: Account['type']): number {
-  return roundMoney(accounts.filter((a) => a.type === type).reduce((sum, a) => sum + a.current_balance, 0))
+  return roundMoney(
+    accounts.filter((a) => a.type === type && isHomeLiquid(a)).reduce((sum, a) => sum + a.current_balance, 0),
+  )
 }
 
 function whenLabel(days: number): string {
@@ -171,6 +177,56 @@ function PendingRulePanel({
   )
 }
 
+function PendingCalendarRulePanel({
+  pending,
+  data,
+  onAdd,
+}: {
+  pending: DueCalendarRule[]
+  data: MoneyData
+  onAdd: (type: AddType, prefill?: AddPrefill) => void
+}) {
+  const [error, setError] = useState<string | null>(null)
+  const dismiss = async () => {
+    if (data.settings) await updateSettings(data.settings, { calendar_rule_dismissed_at: todayIso() })
+  }
+
+  return (
+    <Panel title="Regla de fecha">
+      <table className="roster">
+        <tbody>
+          {pending.map(({ rule, period, dueDate }) => (
+            <tr key={`${rule.uuid}|${period}`}>
+              <td className="mono dim">{formatDate(dueDate)}</td>
+              <td>
+                {rule.name}
+                <span className="row-sub">{triggerSummary(rule.trigger)}</span>
+              </td>
+              <td className="num">
+                <button
+                  type="button"
+                  className="panel-verb"
+                  onClick={() => onAdd('savings_rule', { savings_rule_id: rule.uuid, rule_period: period })}
+                >
+                  Aplicar
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="verb-row">
+        <button type="button" className="verb-button" onClick={() => dismiss().catch(() => setError('No se pudo guardar. Intenta de nuevo.'))}>
+          <span className="key-glyph">N</span>
+          Ahora no
+        </button>
+      </div>
+      <FooterHint>Nada se aparta hasta que confirmas. Puedes cambiar el monto al aplicar.</FooterHint>
+      {error && <FieldError>{error}</FieldError>}
+    </Panel>
+  )
+}
+
 export function Inicio({
   onAdd,
   onOpenScreen,
@@ -208,6 +264,11 @@ export function Inicio({
         today,
       )
     : []
+  const calendarDismissed = data.settings?.calendar_rule_dismissed_at ?? ''
+  const pendingCalendar =
+    data.loaded && todayIso() > calendarDismissed
+      ? dueCalendarRules(data.savingsRules, today, data.bucketMoves)
+      : []
 
   const steps = setupSteps({ accounts: data.accounts, cards: data.cards, recurring: data.recurring, loans: data.loans, lastBackup: lastBackupAt(), skipped })
   const showSetup = data.loaded && !setupOff && !setupComplete(steps)
@@ -217,14 +278,21 @@ export function Inicio({
   ]
   const overdueFrom = overdueDates.reduce((min, date) => (date < min ? date : min), cycle.start)
   const windowEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + UPCOMING_DAYS + 1)
-  const upcoming = timeline(data, overdueFrom < today ? overdueFrom : today, windowEnd).filter(
-    (event) => !event.paid && (event.date >= today || ((event.kind === 'bill' || event.kind === 'loan' || event.kind === 'cc_due') && event.amount !== 0)),
-  )
+  const upcoming = timeline(data, overdueFrom < today ? overdueFrom : today, windowEnd).filter((event) => {
+    if (event.paid) return false
+    if (event.date >= today) return true
+    if (event.kind === 'bill') return event.amount !== 0 || event.recurring?.override?.done === false
+    return (event.kind === 'loan' || event.kind === 'cc_due') && event.amount !== 0
+  })
   const selectedEvent = upcoming.find((event) => event.key === selected)
 
   const rows = [
     { label: 'Banco', value: breakdown.bank, show: true },
-    { label: 'Efectivo', value: breakdown.cash, show: true },
+    {
+      label: breakdown.foreignCash > 0 ? 'Efectivo (incluye viaje)' : 'Efectivo',
+      value: breakdown.cash,
+      show: true,
+    },
     { label: 'Saldo sin origen', value: breakdown.unassigned, show: breakdown.unassigned !== 0 },
     {
       id: 'card',
@@ -250,9 +318,16 @@ export function Inicio({
   const loanDebt = outstanding('borrowed', data.loans, data.installments, data.transactions)
   const owedToMe = outstanding('lent', data.loans, data.installments, data.transactions)
 
+  const homeCashAccounts = accounts.filter((a) => a.type === 'cash' && isMxn(a.currency))
+  const foreignCashAccounts = accounts.filter((a) => isForeignCash(a))
   const chips = [
     { id: 'bank', label: 'Banco', value: accounts.some((a) => a.type === 'checking') ? money(sumType(accounts, 'checking')) : '—' },
-    { id: 'cash', label: 'Efectivo', value: accounts.some((a) => a.type === 'cash') ? money(sumType(accounts, 'cash')) : '—' },
+    { id: 'cash', label: 'Efectivo', value: homeCashAccounts.length > 0 ? money(sumType(accounts, 'cash')) : '—' },
+    ...(breakdown.foreignCash > 0
+      ? [{ id: 'travel-cash', label: 'Efectivo viaje', value: money(breakdown.foreignCash) }]
+      : foreignCashAccounts.length > 0
+        ? [{ id: 'travel-cash', label: 'Efectivo viaje', value: 'sin tipo de cambio' }]
+        : []),
     ...(breakdown.unassigned !== 0 ? [{ id: 'unassigned', label: 'Sin origen', value: money(breakdown.unassigned) }] : []),
     { id: 'card', label: 'TDC', value: cards.length > 0 ? money(cardDebt) : '—' },
     { id: 'loans', label: 'Préstamos', value: borrowed.length > 0 ? money(loanDebt) : '—' },
@@ -261,7 +336,9 @@ export function Inicio({
       id: 'savings',
       // Savings accounts, not apartados: those live in the Ahorro tab.
       label: 'Cuentas de ahorro',
-      value: accounts.some((a) => !isLiquid(a)) ? money(accounts.filter((a) => !isLiquid(a)).reduce((sum, a) => sum + a.current_balance, 0)) : '—',
+      value: accounts.some((a) => !isLiquid(a))
+        ? money(accounts.filter((a) => !isLiquid(a) && isMxn(a.currency)).reduce((sum, a) => sum + a.current_balance, 0))
+        : '—',
     },
   ]
 
@@ -307,6 +384,7 @@ export function Inicio({
           />
         )}
         {pendingRules.length > 0 && <PendingRulePanel pending={pendingRules} data={data} onAdd={onAdd} />}
+        {pendingCalendar.length > 0 && <PendingCalendarRulePanel pending={pendingCalendar} data={data} onAdd={onAdd} />}
         {cashReviews.map((review) => (
           <CashReviewPanel key={review.account.uuid} review={review} data={data} onAdd={onAdd} />
         ))}
@@ -354,6 +432,19 @@ export function Inicio({
                     <button type="button" className="verb-button" onClick={() => setAdjusting(selectedEvent.key)}>
                       <span className="key-glyph">J</span>
                       {adjustLabel(selectedEvent)}
+                    </button>
+                  )}
+                  {selectedEvent.kind === 'bill' && selectedEvent.recurring && (
+                    <button
+                      type="button"
+                      className="verb-button"
+                      onClick={() => {
+                        const { item, occurrence, override } = selectedEvent.recurring!
+                        void markBillOccurrenceDone(item, occurrence, override).catch(() => reportError(SAVE_FAILED))
+                      }}
+                    >
+                      <span className="key-glyph">L</span>
+                      Marcar como listo
                     </button>
                   )}
                 </div>
@@ -406,7 +497,7 @@ export function Inicio({
           <p className={`hero-figure tone-${tone}`}>
             {formatAmount(breakdown.total)}
             <span className="hero-currency">MXN</span>
-            {hasMoneyData && !cycle.hasSchedule && <span className="hero-note">estimado</span>}
+            {hasMoneyData && (!cycle.hasSchedule || breakdown.fxEstimate) && <span className="hero-note">estimado</span>}
           </p>
           <div className="stat-list">
             {rows.map((row) => (
@@ -439,6 +530,14 @@ export function Inicio({
             <span>= Seguro para gastar</span>
             <span className="mono">{money(breakdown.total)}</span>
           </div>
+          {hasMoneyData && accounts.some((a) => a.type === 'checking') && (
+            <div className="readout">
+              <span className="dim">Desde el banco</span>
+              <span className={`mono${breakdown.bankSpendable < 0 ? ' text-heat' : ' dim'}`}>
+                {money(breakdown.bankSpendable)}
+              </span>
+            </div>
+          )}
           {owedToMe > 0 && (
             <button type="button" className="readout readout-link" onClick={() => onOpenScreen('loans')}>
               <span className="dim">Te deben · no cuenta hasta cobrarlo</span>
@@ -449,9 +548,13 @@ export function Inicio({
         <FooterHint>
           {!hasMoneyData
             ? 'Agrega tu saldo inicial para calcular tu Disponible real.'
-            : cycle.hasSchedule
-              ? `Calculado hasta tu próximo ingreso, el ${formatDate(cycle.end)}.`
-              : `Sin días de ingreso: se apartan los pagos de los próximos ${daysBetween(cycle.start, cycle.end)} días.`}
+            : breakdown.fxEstimate
+              ? 'Incluye efectivo y gastos de viaje al tipo de cambio del viaje. Es un estimado.'
+              : breakdown.foreignCashUnrated
+                ? 'Hay efectivo en otra moneda sin viaje activo: no cuenta hasta que definas el tipo de cambio en Viajes.'
+                : cycle.hasSchedule
+                  ? `Calculado hasta tu próximo ingreso, el ${formatDate(cycle.end)}.`
+                  : `Sin días de ingreso: se apartan los pagos de los próximos ${daysBetween(cycle.start, cycle.end)} días.`}
         </FooterHint>
         {breakdown.unassigned !== 0 && (
           <FooterHint>El saldo sin origen cuenta como disponible. Transfiérelo a banco o efectivo cuando quieras.</FooterHint>

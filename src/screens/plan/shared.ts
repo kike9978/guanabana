@@ -15,11 +15,11 @@ export const NEW_ITEM = 'new'
 export const TIGHT_SHARE = 0.1
 
 export const SLOT_OPTIONS: { value: IncomeSlot; label: string }[] = [
-  { value: 'first', label: '1er ingreso' },
+  { value: 'first', label: '1º ingreso' },
   { value: 'second', label: '2º ingreso' },
   { value: 'both', label: 'Ambos' },
 ]
-export const SLOT_LABEL: Record<IncomeSlot, string> = { first: 'Con el 1er ingreso', second: 'Con el 2º ingreso', both: 'Con cada ingreso' }
+export const SLOT_LABEL: Record<IncomeSlot, string> = { first: 'Con el 1º ingreso', second: 'Con el 2º ingreso', both: 'Con cada ingreso' }
 
 export function planTone(result: PlanResult): Tone {
   if (result.lowest.available < 0) return 'shortfall'

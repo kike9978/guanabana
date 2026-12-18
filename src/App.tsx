@@ -33,6 +33,7 @@ const Movimientos = lazy(() => import('./screens/Movimientos').then((m) => ({ de
 const Prestamos = lazy(() => import('./screens/Prestamos').then((m) => ({ default: m.Prestamos })))
 const Proyeccion = lazy(() => import('./screens/Proyeccion').then((m) => ({ default: m.Proyeccion })))
 const Tiempo = lazy(() => import('./screens/Tiempo').then((m) => ({ default: m.Tiempo })))
+const Viajes = lazy(() => import('./screens/Viajes').then((m) => ({ default: m.Viajes })))
 
 /** The breadcrumb: each ancestor is tappable, the current screen is not. */
 function routeCrumbs(route: Route, go: (route: Route) => void): Crumb[] {
@@ -104,6 +105,7 @@ function App() {
       if (route.screen === 'accounts') return <Cuentas />
       if (route.screen === 'commitments') return <Compromisos />
       if (route.screen === 'settings') return <Ajustes />
+      if (route.screen === 'travel') return <Viajes />
       return <Prestamos onAdd={openAdd} />
     }
     switch (route.tab) {

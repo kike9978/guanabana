@@ -36,6 +36,7 @@ function data(transactions: Transaction[] = [], overrides: RecurringOverride[] =
     lines: [],
     items: [],
     places: [],
+    fxTrips: [],
     accounts: [],
     cards: [],
     categories: [],
@@ -45,6 +46,7 @@ function data(transactions: Transaction[] = [], overrides: RecurringOverride[] =
     loans: [loan],
     installments: [installment],
     buckets: [],
+    savingsRules: [],
     bucketMoves: [],
     budgets: [],
     settings: undefined,
@@ -69,12 +71,19 @@ describe('timeline', () => {
     })
   })
 
-  test('linked transactions mark events as paid', () => {
-    const paid = [
-      { recurring_id: 'rent', occurrence: '2026-10-01' },
-      { loan_installment_id: 'car-1' },
-    ] as Transaction[]
-    expect(timeline(data(paid), ...october).every((event) => event.paid)).toBe(true)
+  test('done bills and paid installments mark events as paid', () => {
+    const paid = [{ loan_installment_id: 'car-1' }] as Transaction[]
+    const done: RecurringOverride = { ...base, uuid: 'o', recurring_id: 'rent', occurrence: '2026-10-01', amount: 8000, done: true }
+    expect(timeline(data(paid, [done]), ...october).every((event) => event.paid)).toBe(true)
+  })
+
+  test('open bills show remaining after linked expenses', () => {
+    const open: RecurringOverride = { ...base, uuid: 'o', recurring_id: 'rent', occurrence: '2026-10-01', amount: 8000, done: false }
+    const partial = { uuid: 't', type: 'expense', amount: 2500, recurring_id: 'rent', occurrence: '2026-10-01' } as Transaction
+    const [event] = timeline(data([partial], [open]), ...october).filter((row) => row.kind === 'bill')
+    expect(event.paid).toBe(false)
+    expect(event.amount).toBe(5500)
+    expect(event.action?.prefill.amount).toBe(5500)
   })
 
   test('an adjusted occurrence shows and prefills its own amount', () => {

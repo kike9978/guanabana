@@ -10,9 +10,10 @@ type Row = Record<string, unknown>
 export const MONEY_FIELDS: Partial<Record<StoreName, string[]>> = {
   accounts: ['current_balance', 'opening_balance'],
   credit_cards: ['limit', 'current_balance', 'opening_balance', 'statement_balance', 'minimum_payment'],
-  transactions: ['amount'],
+  transactions: ['amount', 'original_amount', 'fx_rate'],
   transaction_lines: ['line_total', 'unit_price'],
   savings_buckets: ['target', 'income_share.amount', 'initial_balance'],
+  savings_rules: ['action.amount'],
   bucket_moves: ['amount'],
   recurring_items: ['amount'],
   recurring_overrides: ['amount'],
@@ -23,6 +24,7 @@ export const MONEY_FIELDS: Partial<Record<StoreName, string[]>> = {
   projection_scenarios: ['amount', 'income_monthly', 'extra_expenses', 'daily_spend'],
   plan_items: ['amount', 'amount_min', 'bucket_draws[].amount'],
   planned_contributions: ['amount'],
+  fx_trips: ['rate_to_mxn'],
 }
 
 /** Unit prices keep fractions of a centavo (a price per gram); everything else is whole centavos. */

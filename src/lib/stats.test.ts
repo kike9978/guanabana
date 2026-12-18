@@ -87,6 +87,47 @@ describe('expense stats', () => {
     expect(withLoan.byMethod.map((m) => m.amount)).toEqual([850, 300, 400])
   })
 
+  test('daily grain plots each day through today and lines the previous window up by offset', () => {
+    const daily = expenseStats({ transactions, categories, accounts, budgets }, windowRanges('month', paydays, today), 'uncategorized', 'day', today)
+    expect(daily.series).toHaveLength(29)
+    expect(daily.series[0].range).toEqual({ from: '2026-09-01', to: '2026-09-02' })
+    expect(daily.series.at(-1)?.range).toEqual({ from: '2026-09-29', to: '2026-09-30' })
+    expect(daily.series[1]).toMatchObject({ amount: 1000, previous: 0 })
+    expect(daily.series[4].previous).toBe(800)
+    expect(daily.series[11].amount).toBe(-150)
+    expect(daily.series[0].tick).toBe(true)
+    expect(daily.series[14].tick).toBe(true)
+    expect(daily.series.reduce((sum, point) => sum + point.amount, 0)).toBe(1550)
+  })
+
+  test('a day after today stays on the chart when it already has an expense', () => {
+    const later = expenseStats(
+      { transactions: [...transactions, tx('2026-09-30', 50)], categories, accounts, budgets },
+      windowRanges('month', paydays, today),
+      'uncategorized',
+      'day',
+      today,
+    )
+    expect(later.series).toHaveLength(30)
+    expect(later.series.at(-1)).toMatchObject({ amount: 50, range: { from: '2026-09-30', to: '2026-10-01' } })
+  })
+
+  test('days past the shorter previous month have no comparison', () => {
+    const march = new Date(2026, 2, 31, 12)
+    const daily = expenseStats(
+      { transactions: [tx('2026-03-01', 100), tx('2026-02-01', 40), tx('2026-03-31', 7)], categories, accounts, budgets: [] },
+      windowRanges('month', [], march),
+      'uncategorized',
+      'day',
+      march,
+    )
+    expect(daily.series).toHaveLength(31)
+    expect(daily.series[0]).toMatchObject({ amount: 100, previous: 40 })
+    expect(daily.series[27].previous).toBe(0)
+    expect(daily.series[28].previous).toBeNull()
+    expect(daily.series[30]).toMatchObject({ amount: 7, previous: null })
+  })
+
   test('a budget over part of a month is prorated by days', () => {
     expect(budgetForWindow(budgets, 'fun', { from: '2026-09-15', to: '2026-09-30' })).toBe(150)
     expect(budgetForWindow(budgets, 'food', { from: '2026-09-01', to: '2026-10-01' })).toBeNull()

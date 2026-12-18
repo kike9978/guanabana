@@ -228,7 +228,11 @@ function TransactionList({
                   </td>
                   <td className="dim" data-label="Método">{row.source}</td>
                   <td className={`num mono${row.signed > 0 ? ' text-cyan' : ''}`} data-label="Monto">
-                    {row.signed === 0 ? formatMoney(tx.amount, tx.currency) : formatMoney(row.signed, tx.currency)}
+                    {tx.original_amount != null
+                      ? `${formatMoney(Math.abs(tx.original_amount), tx.currency)} · ${formatMoney(Math.abs(row.signed === 0 ? tx.amount : row.signed), 'MXN')}`
+                      : row.signed === 0
+                        ? formatMoney(tx.amount, tx.currency)
+                        : formatMoney(row.signed, tx.currency)}
                   </td>
                 </tr>
                 </Fragment>

@@ -4,11 +4,12 @@ import { AmountField, ChoiceField, FieldError, FieldNote, FormActions, SelectFie
 import { selectable } from '../../db/accounts'
 import { deleteTransaction, saveTransaction, saveErrorMessage } from '../../db/ledger'
 import { UNCATEGORIZED_KEY } from '../../db/seed'
-import type { AccountType, PaymentMethod, Place } from '../../db/types'
+import type { AccountType, PaymentMethod, Place, RecurringItem, RecurringOverride } from '../../db/types'
 import type { AddFormProps } from './formProps'
 import { isoToDate, todayIso } from '../../lib/dates'
 import { formatDate, formatMoney } from '../../lib/format'
-import { scheduledBillMatches } from '../../lib/cycle'
+import { isBillOccurrenceDone, linkedBillPaid, occurrenceAmount, overrideIndex, scheduledBillMatches } from '../../lib/cycle'
+import { isForeignCash, isMxn, toMxn, tripForCurrency, tripsOn } from '../../lib/fx'
 import { isMsi, MSI_TERMS, msiPurchase, msiSchedule, shortenMsi } from '../../lib/msi'
 import { FUTURE_DATE, pickValid } from '../../lib/forms'
 import { categoryOptions as categoryOptionsFor } from '../../lib/categories'
@@ -17,7 +18,7 @@ import { moneyInput, parseAmount, parseMoney } from '../../lib/parseAmount'
 import { CategoryPicker } from '../../components/CategoryPicker'
 import { NeedsAccount } from './NeedsAccount'
 import { InstallmentPaymentNote } from './InstallmentPayment'
-import { payInstallment } from '../../db/commitments'
+import { ensureBillOccurrenceOpen, markBillOccurrenceDone, payInstallment } from '../../db/commitments'
 import { installmentBeingPaid, type ExtraMode } from '../../lib/loans'
 import { ProductLines } from './ProductLines'
 import { planLines, resolvePlace, type PlaceDraft } from '../../db/priceBook'
@@ -50,9 +51,20 @@ const METHOD_FOR_ACCOUNT: Record<AccountType, PaymentMethod | null> = {
  */
 export function ExpenseForm({ data, onDone, onNext, onOpenAccounts, onPlanWish, prefill, editing, refundMode = false }: AddFormProps & { refundMode?: boolean }) {
   const isRefund = refundMode || (editing !== undefined && editing.amount < 0)
-  const [amount, setAmount] = useState(prefill?.amount !== undefined ? moneyInput(isRefund ? Math.abs(prefill.amount) : prefill.amount) : '')
+  const [amount, setAmount] = useState(() => {
+    if (editing?.original_amount != null) return moneyInput(Math.abs(editing.original_amount))
+    if (prefill?.amount !== undefined) return moneyInput(isRefund ? Math.abs(prefill.amount) : prefill.amount)
+    return ''
+  })
   const [method, setMethod] = useState<PaymentMethod | null>(null)
   const [sourceId, setSourceId] = useState<string | null>(prefill?.cc_id ?? prefill?.account_id ?? null)
+  const [rateOverride, setRateOverride] = useState(
+    editing?.fx_rate != null ? moneyInput(editing.fx_rate) : '',
+  )
+  /** During a trip, card spends default to the trip currency; the user can switch back to MXN. */
+  const [cardInTripCurrency, setCardInTripCurrency] = useState(
+    () => (editing ? editing.original_amount != null : true),
+  )
   const [categoryId, setCategoryId] = useState<string | null>(prefill?.category_id ?? null)
   const [date, setDate] = useState(prefill?.date ?? todayIso())
   const [notes, setNotes] = useState(prefill?.notes ?? '')
@@ -71,13 +83,23 @@ export function ExpenseForm({ data, onDone, onNext, onOpenAccounts, onPlanWish, 
   const [shortenChoice, setShortenChoice] = useState('')
   const [link, setLink] = useState<string | null>(null)
   const [extraMode, setExtraMode] = useState<ExtraMode>('shorten')
+  const [coverPrompt, setCoverPrompt] = useState<{
+    item: RecurringItem
+    occurrence: string
+    override: RecurringOverride
+  } | null>(null)
   const installment = editing ? null : installmentBeingPaid(data, prefill?.loan_installment_id)
 
   const keep = [prefill?.account_id, prefill?.cc_id]
   const accounts = selectable(data.accounts, keep)
   const sourcesByMethod: Record<PaymentMethod, { value: string; label: string }[]> = {
-    bank: accounts.filter((a) => a.type === 'checking').map((a) => ({ value: a.uuid, label: a.name })),
-    cash: accounts.filter((a) => a.type === 'cash').map((a) => ({ value: a.uuid, label: a.name })),
+    bank: accounts.filter((a) => a.type === 'checking' && isMxn(a.currency)).map((a) => ({ value: a.uuid, label: a.name })),
+    cash: accounts
+      .filter((a) => a.type === 'cash')
+      .map((a) => ({
+        value: a.uuid,
+        label: isMxn(a.currency) ? a.name : `${a.name} · ${a.currency}`,
+      })),
     credit_card: selectable(data.cards, keep).map((c) => ({ value: c.uuid, label: c.name })),
     unassigned: accounts
       .filter((a) => a.type === 'unassigned' && (a.current_balance !== 0 || a.uuid === prefill?.account_id))
@@ -133,18 +155,40 @@ export function ExpenseForm({ data, onDone, onNext, onOpenAccounts, onPlanWish, 
   }
 
   const activeCard = activeMethod === 'credit_card' ? data.cards.find((c) => c.uuid === activeSource) : undefined
+  const activeAccount = activeMethod && activeMethod !== 'credit_card' ? data.accounts.find((a) => a.uuid === activeSource) : undefined
+  const tripToday = tripsOn(data.fxTrips, date)[0]
+  const cashTrip =
+    activeAccount && isForeignCash(activeAccount)
+      ? tripForCurrency(data.fxTrips, date, activeAccount.currency as Exclude<typeof activeAccount.currency, 'MXN'>)
+      : undefined
+  const useCardTrip = Boolean(activeCard && tripToday && (cardInTripCurrency || editing?.original_amount != null))
+  const cardTrip = useCardTrip ? tripToday : undefined
+  const travelCurrency = cashTrip?.currency ?? (cardTrip && activeMethod === 'credit_card' ? cardTrip.currency : null)
+  const tripRate = cashTrip?.rate_to_mxn ?? cardTrip?.rate_to_mxn ?? null
+  const typedRate = rateOverride !== '' ? parseMoney(rateOverride) : tripRate
+  const entryCurrency = travelCurrency ?? (activeAccount && !isMxn(activeAccount.currency) ? activeAccount.currency : 'MXN')
+  const foreignEntry = entryCurrency !== 'MXN' && typedRate !== null && typedRate > 0
+  // Typed amount is in entry currency; ledger amount for cards is MXN, for foreign cash stays foreign.
+  const ledgerAmount =
+    parsedAmount === null
+      ? null
+      : foreignEntry && activeMethod === 'credit_card'
+        ? (isRefund ? -1 : 1) * toMxn(Math.abs(parsedAmount), typedRate!)
+        : parsedAmount
   // A wish bought with money from Ahorro apartados: those transfers stay as they were when the amount is edited.
   const wishDraws = editing?.plan_item_id
     ? data.transactions.filter((tx) => tx.type === 'transfer' && tx.plan_item_id === editing.plan_item_id)
     : []
   const wishDrawn = wishDraws.reduce((sum, tx) => sum + tx.amount, 0)
-  const creditLeft = activeCard ? roundMoney(activeCard.limit - activeCard.current_balance + (editing?.cc_id === activeCard.uuid ? editing.amount : 0)) : 0
-  const canMsi = Boolean(activeCard) && !prefill?.loan_installment_id && !linkedId && (parsedAmount === null || parsedAmount > 0)
+  const creditLeft = activeCard
+    ? roundMoney(activeCard.limit - activeCard.current_balance + (editing?.cc_id === activeCard.uuid ? editing.amount : 0))
+    : 0
+  const canMsi = Boolean(activeCard) && !prefill?.loan_installment_id && !linkedId && (ledgerAmount === null || ledgerAmount > 0)
   const months = canMsi ? Number(msiMonths) : MSI_NONE
-  const msiCharges = activeCard && months > MSI_NONE && parsedAmount !== null && parsedAmount > 0
-    ? msiSchedule({ date, amount: parsedAmount, months }, activeCard.statement_day)
+  const msiCharges = activeCard && months > MSI_NONE && ledgerAmount !== null && ledgerAmount > 0
+    ? msiSchedule({ date, amount: ledgerAmount, months }, activeCard.statement_day)
     : []
-  const refund = parsedAmount !== null && parsedAmount < 0 ? -parsedAmount : 0
+  const refund = ledgerAmount !== null && ledgerAmount < 0 ? -ledgerAmount : 0
   const msiPlansOnCard = activeCard && refund > 0 && !editing && !prefill?.loan_installment_id && !prefill?.recurring_id
     ? data.transactions.filter((tx) => isMsi(tx) && tx.cc_id === activeCard.uuid && tx.amount >= refund)
     : []
@@ -161,10 +205,18 @@ export function ExpenseForm({ data, onDone, onNext, onOpenAccounts, onPlanWish, 
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (date > todayIso()) return setError(FUTURE_DATE)
-    const value = parsedAmount
-    if (value === null || value === 0) return setError('Escribe un monto mayor a cero.')
-    if (!isRefund && value < 0) return setError('Escribe un monto mayor a cero. Si te devolvieron dinero, usa Agregar → Reembolso.')
+    const typed = parsedAmount
+    if (typed === null || typed === 0) return setError('Escribe un monto mayor a cero.')
+    if (!isRefund && typed < 0) return setError('Escribe un monto mayor a cero. Si te devolvieron dinero, usa Agregar → Reembolso.')
     if (!activeMethod || !activeSource) return setError('Elige con qué pagaste.')
+    if (travelCurrency && (typedRate === null || typedRate <= 0)) {
+      return setError('Define el tipo de cambio del viaje o edítalo aquí.')
+    }
+    if (activeAccount && isForeignCash(activeAccount) && !cashTrip && !editing) {
+      return setError(`No hay un viaje activo en ${activeAccount.currency} para esta fecha. Créalo en Viajes.`)
+    }
+    const value = ledgerAmount
+    if (value === null || value === 0) return setError('Escribe un monto mayor a cero.')
     if (msiPlansOnCard.length > 0 && shortenChoice === '') return setError('Elige si este reembolso acorta un plan a meses.')
     if (chosenPlan && shortened) {
       setSaving(true)
@@ -179,7 +231,7 @@ export function ExpenseForm({ data, onDone, onNext, onOpenAccounts, onPlanWish, 
       return
     }
 
-    const withLines = showLines && value > 0
+    const withLines = showLines && value > 0 && entryCurrency === 'MXN'
     let place: Place | null = null
     let newPlace: Place | null = null
     if (withLines && placeId === NEW_PLACE) {
@@ -198,6 +250,29 @@ export function ExpenseForm({ data, onDone, onNext, onOpenAccounts, onPlanWish, 
       return setError(plan.error)
     }
     const buildLines = plan ? plan.build : existingLines.length > 0 ? () => ({ lines: [], items: [], places: [] }) : undefined
+
+    const trip = cashTrip ?? cardTrip
+    const fxFields =
+      foreignEntry && trip && activeMethod === 'credit_card'
+        ? {
+            currency: trip.currency,
+            original_amount: typed,
+            fx_rate: typedRate!,
+            fx_trip_id: trip.uuid,
+          }
+        : activeAccount && isForeignCash(activeAccount)
+          ? {
+              currency: activeAccount.currency,
+              original_amount: null,
+              fx_rate: typedRate,
+              fx_trip_id: trip?.uuid ?? null,
+            }
+          : {
+              currency: 'MXN' as const,
+              original_amount: null,
+              fx_rate: null,
+              fx_trip_id: null,
+            }
 
     setSaving(true)
     if (installment) {
@@ -219,6 +294,13 @@ export function ExpenseForm({ data, onDone, onNext, onOpenAccounts, onPlanWish, 
       return
     }
     try {
+      let openOverride: RecurringOverride | undefined
+      const linkedItem =
+        linkedId && linkedOccurrence ? data.recurring.find((row) => row.uuid === linkedId && row.type === 'bill') : undefined
+      if (linkedItem && linkedOccurrence) {
+        const existing = data.overrides.find((row) => row.recurring_id === linkedItem.uuid && row.occurrence === linkedOccurrence)
+        openOverride = await ensureBillOccurrenceOpen(linkedItem, linkedOccurrence, existing)
+      }
       await saveTransaction(editing, {
         type: 'expense',
         amount: value,
@@ -233,7 +315,19 @@ export function ExpenseForm({ data, onDone, onNext, onOpenAccounts, onPlanWish, 
         occurrence: linkedOccurrence,
         loan_installment_id: prefill?.loan_installment_id ?? null,
         msi_months: activeMethod === 'credit_card' && value > 0 && months > MSI_NONE ? months : null,
+        ...fxFields,
       }, buildLines)
+      if (linkedItem && linkedOccurrence && openOverride && !isBillOccurrenceDone(linkedItem.uuid, linkedOccurrence, [openOverride])) {
+        const overrides = overrideIndex([openOverride])
+        const reserved = occurrenceAmount(linkedItem, linkedOccurrence, overrides)
+        const prior = linkedBillPaid(data.transactions, linkedItem.uuid, linkedOccurrence, editing?.uuid)
+        const paid = roundMoney(prior + value)
+        if (reserved !== null && paid >= reserved) {
+          setCoverPrompt({ item: linkedItem, occurrence: linkedOccurrence, override: openOverride })
+          setSaving(false)
+          return
+        }
+      }
       onDone()
     } catch (cause) {
       setError(saveErrorMessage(cause))
@@ -241,14 +335,80 @@ export function ExpenseForm({ data, onDone, onNext, onOpenAccounts, onPlanWish, 
     }
   }
 
+  if (coverPrompt) {
+    return (
+      <div className="form">
+        <FieldNote>
+          {`Gasto guardado. Los gastos cubren ${coverPrompt.item.name} del ${formatDate(isoToDate(coverPrompt.occurrence))}. ¿Marcar como listo?`}
+        </FieldNote>
+        <div className="panel-verbs">
+          <button
+            type="button"
+            className="panel-verb"
+            onClick={() => {
+              void markBillOccurrenceDone(coverPrompt.item, coverPrompt.occurrence, coverPrompt.override)
+                .then(() => onDone())
+                .catch(() => setError('No se pudo marcar como listo. Intenta de nuevo.'))
+            }}
+          >
+            Sí, marcar listo
+          </button>
+          <button type="button" className="panel-verb" onClick={() => onDone()}>
+            Seguir abierto
+          </button>
+        </div>
+        {error && <FieldError>{error}</FieldError>}
+      </div>
+    )
+  }
+
   return (
     <form className="form" onSubmit={submit} noValidate>
-      <AmountField label={isRefund ? 'Monto devuelto (MXN)' : 'Monto (MXN)'} value={amount} onChange={(v) => { setAmount(v); setError(null); setShortenChoice('') }} invalid={error !== null} autoFocus />
+      <AmountField
+        label={isRefund ? `Monto devuelto (${entryCurrency})` : `Monto (${entryCurrency})`}
+        value={amount}
+        onChange={(v) => { setAmount(v); setError(null); setShortenChoice('') }}
+        invalid={error !== null}
+        autoFocus
+      />
       {activeMethod && (
         <ChoiceField label="Método" value={activeMethod} onChange={setMethod} options={methodOptions} />
       )}
       {sources.length > 1 && activeSource && (
         <SelectField label={activeMethod === 'credit_card' ? 'Tarjeta' : 'Cuenta'} value={activeSource} onChange={(id) => { setSourceId(id); setShortenChoice('') }} options={sources} />
+      )}
+      {activeCard && tripToday && (
+        <ChoiceField
+          label="Moneda del gasto"
+          value={cardInTripCurrency ? tripToday.currency : 'MXN'}
+          onChange={(value) => {
+            setCardInTripCurrency(value !== 'MXN')
+            setError(null)
+          }}
+          options={[
+            { value: tripToday.currency, label: tripToday.currency },
+            { value: 'MXN', label: 'MXN' },
+          ]}
+        />
+      )}
+      {travelCurrency && tripRate != null && (
+        <>
+          <AmountField
+            label={`Tipo de cambio (MXN por 1 ${travelCurrency})`}
+            value={rateOverride !== '' ? rateOverride : moneyInput(tripRate)}
+            onChange={(v) => { setRateOverride(v); setError(null) }}
+          />
+          {foreignEntry && activeMethod === 'credit_card' && ledgerAmount !== null && (
+            <FieldNote>
+              {`Se estima ${formatMoney(Math.abs(ledgerAmount), 'MXN')} en la deuda. Es un estimado; al llegar el estado de cuenta puedes ajustar.`}
+            </FieldNote>
+          )}
+          {foreignEntry && activeAccount && isForeignCash(activeAccount) && (
+            <FieldNote>
+              {`Baja el efectivo en ${activeAccount.currency}. En Disponible real cuenta como ${formatMoney(toMxn(Math.abs(parsedAmount ?? 0), typedRate!), 'MXN')}.`}
+            </FieldNote>
+          )}
+        </>
       )}
       {activeCategory && (
         <CategoryPicker categories={data.categories} kind="expense" value={activeCategory} onChange={setCategoryId} keep={[prefill?.category_id]} />
@@ -276,9 +436,9 @@ export function ExpenseForm({ data, onDone, onNext, onOpenAccounts, onPlanWish, 
           <SelectField label="¿Es un pago programado?" value={activeLink} onChange={chooseLink} options={linkOptions} />
           {linkedMatch ? (
             <FieldNote>
-              {`Así ${linkedMatch.item.name} del ${formatDate(isoToDate(linkedMatch.occurrence))} deja de apartarse y no se cuenta dos veces.`}
-              {linkedMatch.amount !== null && parsedAmount !== null && linkedMatch.amount !== parsedAmount
-                ? ` Apartaba ${formatMoney(linkedMatch.amount, 'MXN')}; se guarda lo que pagaste.`
+              {`Este gasto baja el restante de ${linkedMatch.item.name} del ${formatDate(isoToDate(linkedMatch.occurrence))}. Puedes registrar más a ese mismo pago fijo.`}
+              {linkedMatch.amount !== null
+                ? ` Restante ${formatMoney(linkedMatch.amount, 'MXN')}.`
                 : ''}
             </FieldNote>
           ) : (
@@ -312,9 +472,9 @@ export function ExpenseForm({ data, onDone, onNext, onOpenAccounts, onPlanWish, 
         </button>
       )}
       {canMsi && <ChoiceField label="Meses sin intereses" value={msiMonths} onChange={setMsiMonths} options={MSI_OPTIONS} />}
-      {activeCard && activeCard.limit > 0 && parsedAmount !== null && parsedAmount > creditLeft && (
+      {activeCard && activeCard.limit > 0 && ledgerAmount !== null && ledgerAmount > creditLeft && (
         <FieldNote>
-          <span className="text-amber">{`Rebasa el límite de ${activeCard.name} por ${formatMoney(roundMoney(parsedAmount - creditLeft), 'MXN')}.`}</span>
+          <span className="text-amber">{`Rebasa el límite de ${activeCard.name} por ${formatMoney(roundMoney(ledgerAmount - creditLeft), 'MXN')}.`}</span>
           {` Te quedan ${formatMoney(Math.max(0, creditLeft), 'MXN')} de crédito. Revisa el monto o la tarjeta.`}
         </FieldNote>
       )}
@@ -336,7 +496,11 @@ export function ExpenseForm({ data, onDone, onNext, onOpenAccounts, onPlanWish, 
       ) : editing ? (
         <FieldNote>Al guardar se revierte el saldo anterior y se aplica el nuevo.</FieldNote>
       ) : prefill?.recurring_id || prefill?.loan_installment_id ? (
-        <FieldNote>Este pago ya estaba apartado. Al guardarlo, tu Disponible real no cambia.</FieldNote>
+        <FieldNote>
+          {prefill?.loan_installment_id
+            ? 'Este pago ya estaba apartado. Al guardarlo, tu Disponible real no cambia.'
+            : 'Este pago fijo baja su restante al guardar. Puedes registrar más gastos al mismo hasta marcarlo listo.'}
+        </FieldNote>
       ) : (
         isRefund && <FieldNote>Con tarjeta baja la deuda; en banco o efectivo regresa a la cuenta. Resta del gasto de su categoría y no cuenta como ingreso.</FieldNote>
       )}

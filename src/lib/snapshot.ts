@@ -1,6 +1,7 @@
 import type { MoneyData } from '../db/useMoneyData'
 import { bucketsInLiquid } from './buckets'
 import { billCommitments, incomeCycle, invoiceCommitments, loanCommitments, sumCommitments, type Commitment, type IncomeCycle } from './cycle'
+import { dateToIso } from './dates'
 import { msiPendingByCard } from './msi'
 import { computeRealAvailable, type RealAvailableBreakdown } from './realAvailable'
 
@@ -28,6 +29,8 @@ export function moneySnapshot(data: MoneyData, today: Date): MoneySnapshot {
       loanInstallmentsBeforeNextIncome: sumCommitments(loans),
       bucketsInLiquid: bucketsInLiquid(data.buckets, data.bucketMoves, data.accounts),
       msiPending: msiPendingByCard(data.transactions, data.cards, today),
+      trips: data.fxTrips,
+      asOf: dateToIso(today),
     }),
   }
 }

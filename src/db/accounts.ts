@@ -54,12 +54,21 @@ export async function saveOpeningBalance(amount: number, balanceDate: string): P
  * With `fromOpening`, the balance is money already counted in Saldo sin origen: the account starts at 0 and a
  * transfer moves it, so it is not counted twice. Without it, the balance is money the app didn't know about.
  */
-export async function createAccount(fields: { name: string; type: Exclude<AccountType, 'unassigned'>; balance: number; fromOpening?: Account }) {
+export async function createAccount(fields: {
+  name: string
+  type: Exclude<AccountType, 'unassigned'>
+  balance: number
+  currency?: Account['currency']
+  fromOpening?: Account
+}) {
+  const currency = fields.currency ?? 'MXN'
+  if (currency !== 'MXN' && fields.type !== 'cash') throw new Error('Only cash accounts can hold a foreign currency')
+  if (currency !== 'MXN' && fields.fromOpening) throw new Error('Opening balance is MXN; fund foreign cash separately')
   const moved = fields.fromOpening ? fields.balance : 0
   const account = newRecord<Account>({
     name: fields.name,
     type: fields.type,
-    currency: 'MXN',
+    currency,
     current_balance: fields.balance - moved,
     opening_balance: fields.balance - moved,
     balance_date: todayIso(),

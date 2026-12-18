@@ -46,8 +46,9 @@ export function TransferForm({ data, onDone, onOpenAccounts, prefill, editing }:
     `${a.name} · ${ACCOUNT_TYPE_LABEL[a.type]} · ${formatMoney(a.current_balance, a.currency)}`
   const fromOptions = accounts.map((a) => ({ value: a.uuid, label: label(a) }))
   const activeFrom = pickValid(fromId, fromOptions)
+  const fromAccount = data.accounts.find((a) => a.uuid === activeFrom)
   const toOptions = accounts
-    .filter((a) => a.uuid !== activeFrom && a.type !== 'unassigned')
+    .filter((a) => a.uuid !== activeFrom && a.type !== 'unassigned' && (!fromAccount || a.currency === fromAccount.currency))
     .map((a) => ({ value: a.uuid, label: label(a) }))
   const activeTo = pickValid(toId, toOptions)
 

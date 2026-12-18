@@ -37,7 +37,7 @@ export function CcPaymentForm({ data, onDone, onOpenAccounts, prefill, editing }
     label: `${c.name} · debe ${formatMoney(c.current_balance, 'MXN')}`,
   }))
   const accountOptions = selectable(data.accounts, [prefill?.account_id])
-    .filter(isLiquid)
+    .filter((a) => isLiquid(a) && a.currency === 'MXN')
     .sort(byDefaultOrder)
     .map((a) => ({ value: a.uuid, label: `${a.name} · ${formatMoney(a.current_balance, a.currency)}` }))
   const activeCard = pickValid(cardId, cardOptions)

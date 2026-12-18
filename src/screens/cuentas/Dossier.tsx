@@ -4,7 +4,7 @@ import { FooterHint, Panel, StatBar } from '../../components/hud'
 import { ACCOUNT_TYPE_LABEL, STRATEGY_LABEL, canArchive, isLiquid, setAccountArchived, setCardArchived } from '../../db/accounts'
 import type { MoneyData } from '../../db/useMoneyData'
 import { bucketsInAccount, derivesBalance, unassignedIn } from '../../lib/buckets'
-import { formatDate } from '../../lib/format'
+import { formatDate, formatMoney } from '../../lib/format'
 import { categoryLabel } from '../../lib/categories'
 import { isoToDate } from '../../lib/dates'
 import { msiPendingByCard, msiPlans, msiPostedCount, msiPurchase, msiSchedule, payableBalance } from '../../lib/msi'
@@ -83,8 +83,16 @@ export function Dossier({ data, selection, onClose }: { data: MoneyData; selecti
           <div className="stat-list">
             <div className="readout">
               <span className="dim">{card ? 'Deuda' : derived ? 'Saldo · suma de sus apartados' : 'Saldo'}</span>
-              <span className="mono">{money(record.current_balance)}</span>
+              <span className="mono">
+                {account ? formatMoney(account.current_balance, account.currency) : money(record.current_balance)}
+              </span>
             </div>
+            {account && account.currency !== 'MXN' && (
+              <div className="readout">
+                <span className="dim">Moneda</span>
+                <span className="mono">{account.currency}</span>
+              </div>
+            )}
             {card && msiPending > 0 && (
               <>
                 <div className="readout">

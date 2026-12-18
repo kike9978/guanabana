@@ -10,6 +10,7 @@ import type {
   Budget,
   Category,
   CreditCard,
+  FxTrip,
   Item,
   Loan,
   LoanInstallment,
@@ -17,6 +18,7 @@ import type {
   RecurringItem,
   RecurringOverride,
   SavingsBucket,
+  SavingsRule,
   Settings,
   Transaction,
   TransactionLine,
@@ -40,12 +42,14 @@ export interface MoneyData {
   loans: Loan[]
   installments: LoanInstallment[]
   buckets: SavingsBucket[]
+  savingsRules: SavingsRule[]
   bucketMoves: BucketMove[]
   budgets: Budget[]
   settings: Settings | undefined
   lines: TransactionLine[]
   items: Item[]
   places: Place[]
+  fxTrips: FxTrip[]
 }
 
 function useLoadMoneyData(): MoneyData {
@@ -58,12 +62,14 @@ function useLoadMoneyData(): MoneyData {
   const loans = useRecords<Loan>('loans')
   const installments = useRecords<LoanInstallment>('loan_installments')
   const buckets = useRecords<SavingsBucket>('savings_buckets')
+  const savingsRules = useRecords<SavingsRule>('savings_rules')
   const bucketMoves = useRecords<BucketMove>('bucket_moves')
   const budgets = useRecords<Budget>('budgets')
   const settings = useRecords<Settings>('settings')
   const lines = useRecords<TransactionLine>('transaction_lines')
   const items = useRecords<Item>('items')
   const places = useRecords<Place>('places')
+  const fxTrips = useRecords<FxTrip>('fx_trips')
 
   // Each sorted list only changes when its own store does, so screens can memoize on them.
   const sortedItems = useMemo(() => [...(items ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'es')), [items])
@@ -76,12 +82,23 @@ function useLoadMoneyData(): MoneyData {
     [categories],
   )
   const sortedBuckets = useMemo(() => [...(buckets ?? [])].sort(compareBuckets), [buckets])
+  const sortedRules = useMemo(
+    () => [...(savingsRules ?? [])].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'es')),
+    [savingsRules],
+  )
+  const sortedTrips = useMemo(
+    () =>
+      [...(fxTrips ?? [])].sort(
+        (a, b) => Number(Boolean(a.archived)) - Number(Boolean(b.archived)) || b.start_date.localeCompare(a.start_date) || a.name.localeCompare(b.name, 'es'),
+      ),
+    [fxTrips],
+  )
   // Savings accounts with apartados show the sum of their apartados, not the stored balance.
   const shownAccounts = useMemo(() => withDerivedBalances(accounts ?? EMPTY, buckets ?? EMPTY, bucketMoves ?? EMPTY), [accounts, buckets, bucketMoves])
 
   return useMemo(
     () => ({
-      loaded: [accounts, cards, categories, transactions, recurring, overrides, loans, installments, buckets, bucketMoves, budgets, settings, lines, items, places].every(
+      loaded: [accounts, cards, categories, transactions, recurring, overrides, loans, installments, buckets, savingsRules, bucketMoves, budgets, settings, lines, items, places, fxTrips].every(
         (rows) => rows !== null,
       ),
       lines: lines ?? EMPTY,
@@ -96,11 +113,13 @@ function useLoadMoneyData(): MoneyData {
       loans: loans ?? EMPTY,
       installments: installments ?? EMPTY,
       buckets: sortedBuckets,
+      savingsRules: sortedRules,
       bucketMoves: bucketMoves ?? EMPTY,
       budgets: budgets ?? EMPTY,
       settings: settings?.[0],
+      fxTrips: sortedTrips,
     }),
-    [accounts, cards, categories, transactions, recurring, overrides, loans, installments, buckets, bucketMoves, budgets, settings, lines, items, places, sortedItems, sortedPlaces, sortedCategories, sortedBuckets, shownAccounts],
+    [accounts, cards, categories, transactions, recurring, overrides, loans, installments, buckets, savingsRules, bucketMoves, budgets, settings, lines, items, places, fxTrips, sortedItems, sortedPlaces, sortedCategories, sortedBuckets, sortedRules, sortedTrips, shownAccounts],
   )
 }
 

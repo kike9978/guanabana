@@ -1,18 +1,20 @@
 import { useState, type ReactNode } from 'react'
 import { useDossierSheet } from '../components/mobile'
-import { FooterHint, Panel, Rail, Series, StatBar } from '../components/hud'
+import { FooterHint, LineSeries, Panel, Rail, StatBar } from '../components/hud'
 import { UNCATEGORIZED_KEY } from '../db/seed'
 import type { MoneyData } from '../db/useMoneyData'
-import { formatAmount, formatCompact, formatMoney } from '../lib/format'
+import { formatAmount, formatMoney } from '../lib/format'
 import {
   expenseStats,
   METHOD_LABEL,
+  periodGrainLabel,
   rangeLabel,
   STATS_WINDOWS,
   windowRanges,
   type CategoryStat,
   type ExpenseFocus,
   type Range,
+  type SeriesGrain,
   type StatsWindow,
 } from '../lib/stats'
 
@@ -99,11 +101,12 @@ export function Estadisticas({
   onFocus: (focus: ExpenseFocus) => void
 }) {
   const [selected, setSelected] = useState<string | null>(null)
+  const [grain, setGrain] = useState<SeriesGrain>('period')
   const dossierRef = useDossierSheet(selected, () => setSelected(null))
   const today = new Date()
   const ranges = windowRanges(span, data.recurring, today)
   const fallbackId = data.categories.find((c) => c.key === UNCATEGORIZED_KEY)?.uuid ?? null
-  const stats = expenseStats(data, ranges, fallbackId)
+  const stats = expenseStats(data, ranges, fallbackId, grain, today)
   const change = stats.previousTotal > 0 ? (stats.total - stats.previousTotal) / stats.previousTotal : null
   const period = rangeLabel(ranges.current)
   const selectedRow = stats.byCategory.find((row) => row.category.uuid === selected && row.children.length > 0)
@@ -158,15 +161,30 @@ export function Estadisticas({
               </div>
             </Panel>
 
-            <Panel title="En el tiempo">
-              <Series
-                label="Gasto en el tiempo"
+            <Panel
+              title="En el tiempo"
+              aside={
+                <span className="panel-verbs" role="group" aria-label="Escala">
+                  <button type="button" className="panel-verb" aria-pressed={grain === 'period'} onClick={() => setGrain('period')}>
+                    {periodGrainLabel(span)}
+                  </button>
+                  <button type="button" className="panel-verb" aria-pressed={grain === 'day'} onClick={() => setGrain('day')}>
+                    Día
+                  </button>
+                </span>
+              }
+            >
+              <LineSeries
+                key={`${span}-${grain}`}
+                label={`Gasto por ${grain === 'day' ? 'día' : periodGrainLabel(span).toLowerCase()}`}
                 columns={stats.series.map((point) => ({
                   key: point.range.from,
                   label: point.label,
                   value: point.amount,
                   previous: point.previous,
-                  display: point.amount === 0 ? '—' : formatCompact(point.amount),
+                  display: money(point.amount),
+                  previousDisplay: point.previous === null ? undefined : money(point.previous),
+                  tick: point.tick,
                 }))}
                 onSelect={(key) => {
                   const point = stats.series.find((p) => p.range.from === key)
@@ -191,7 +209,7 @@ export function Estadisticas({
             </Panel>
 
             <FooterHint>
-              Solo cuentan gastos; los reembolsos los restan. La línea ámbar es la ventana anterior. Toca una barra para ver sus movimientos.
+              Solo cuentan gastos; los reembolsos los restan. La línea ámbar es la ventana anterior. Toca un punto para leerlo y el monto para ver sus movimientos.
             </FooterHint>
           </>
         )}

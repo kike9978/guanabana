@@ -1,8 +1,8 @@
 import { inferredOpening, ledgerTotals, type BalanceDrift } from '../lib/balanceCheck'
 import { todayIso } from '../lib/dates'
 import { roundMoney } from '../lib/money'
-import { complete, notifyChange, openDb, settle, type StoreName } from './db'
-import type { Account, CreditCard, Settings, Transaction } from './types'
+import { complete, newRecord, notifyChange, openDb, settle, type StoreName } from './db'
+import type { Account, CreditCard, RecurringItem, RecurringOverride, Settings, Transaction } from './types'
 
 /** Settings is one row under a fixed key, so two tabs seeding at once can't create a second copy. */
 export const SETTINGS_ID = 'settings'
@@ -24,7 +24,7 @@ export async function backfillOpeningBalances(): Promise<number> {
     getAllIn<CreditCard>(tx, 'credit_cards'),
     getAllIn<Transaction>(tx, 'transactions'),
   ])
-  const totals = ledgerTotals(transactions)
+  const totals = ledgerTotals(transactions, accounts)
   let changed = 0
   for (const account of accounts.filter((a) => a.opening_balance === undefined)) {
     tx.objectStore('accounts').put({ ...account, opening_balance: inferredOpening('accounts', account, totals) })
@@ -76,11 +76,66 @@ export async function startOverdueTracking(): Promise<void> {
   if (marked) notifyChange('settings')
 }
 
+/**
+ * Before multi-expense pagos fijos, any linked expense closed the occurrence. Mark those legacy links as
+ * `done: true` once so they stay closed; new links write `done: false` instead.
+ */
+export async function closeLegacyBillOccurrences(): Promise<void> {
+  const db = await openDb()
+  const tx = db.transaction(['settings', 'transactions', 'recurring_items', 'recurring_overrides'], 'readwrite')
+  const done = complete(tx)
+  const settingsStore = tx.objectStore('settings')
+  const settings = (await settle(settingsStore.get(SETTINGS_ID))) as Settings | undefined
+  if (!settings || settings.bill_multi_expense_migrated) {
+    await done
+    return
+  }
+
+  const [transactions, recurring, overrides] = await Promise.all([
+    getAllIn<Transaction>(tx, 'transactions'),
+    getAllIn<RecurringItem>(tx, 'recurring_items'),
+    getAllIn<RecurringOverride>(tx, 'recurring_overrides'),
+  ])
+  const bills = new Map(recurring.filter((item) => item.type === 'bill').map((item) => [item.uuid, item]))
+  const byKey = new Map(overrides.map((row) => [`${row.recurring_id}|${row.occurrence}`, row]))
+  const now = new Date().toISOString()
+  const overrideStore = tx.objectStore('recurring_overrides')
+  let changed = false
+
+  for (const txRow of transactions) {
+    if (txRow.type !== 'expense' || !txRow.recurring_id || !txRow.occurrence) continue
+    const item = bills.get(txRow.recurring_id)
+    if (!item) continue
+    const key = `${txRow.recurring_id}|${txRow.occurrence}`
+    const existing = byKey.get(key)
+    if (existing?.done !== undefined) continue
+    const row = existing
+      ? { ...existing, done: true as const, updated_at: now }
+      : newRecord<RecurringOverride>({
+          recurring_id: txRow.recurring_id,
+          occurrence: txRow.occurrence,
+          amount: item.amount ?? 0,
+          done: true,
+        })
+    overrideStore.put(row)
+    byKey.set(key, row)
+    changed = true
+  }
+
+  settingsStore.put({ ...settings, bill_multi_expense_migrated: true, updated_at: now })
+  await done
+  notifyChange('settings')
+  if (changed) notifyChange('recurring_overrides')
+}
+
 /** Every one-off fix-up that keeps stored data in the current shape. Safe to run more than once. */
 export async function runDataMigrations(): Promise<void> {
   await normalizeSettings()
   await backfillOpeningBalances()
   await startOverdueTracking()
+  await closeLegacyBillOccurrences()
+  const { migrateSavingsRules } = await import('./savingsRules')
+  await migrateSavingsRules()
 }
 
 /**

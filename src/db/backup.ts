@@ -108,7 +108,7 @@ export { lastBackupAt }
 const NUMERIC_FIELDS: Partial<Record<StoreName, { required: string[]; optional?: string[] }>> = {
   accounts: { required: ['current_balance'], optional: ['opening_balance'] },
   credit_cards: { required: ['current_balance', 'limit', 'statement_day', 'due_day'], optional: ['opening_balance'] },
-  transactions: { required: ['amount'] },
+  transactions: { required: ['amount'], optional: ['original_amount', 'fx_rate'] },
   transaction_lines: { required: ['line_total'] },
   loans: { required: ['principal', 'installment_count'] },
   loan_installments: { required: ['amount'] },
@@ -118,6 +118,7 @@ const NUMERIC_FIELDS: Partial<Record<StoreName, { required: string[]; optional?:
   plan_items: { required: ['amount'] },
   planned_contributions: { required: ['amount'] },
   settings: { required: ['buffer_mxn'] },
+  fx_trips: { required: ['rate_to_mxn'] },
 }
 
 const TRANSACTION_TYPES = new Set(['income', 'expense', 'transfer', 'cc_payment', 'adjustment'])
@@ -150,7 +151,11 @@ export function validateBackup(value: unknown): Backup {
       if (seen.has(row.uuid)) damaged(store, 'id repetido')
       seen.add(row.uuid)
       for (const field of fields?.required ?? []) if (!isFiniteNumber(row[field])) damaged(store, `${field} no es un número`)
-      for (const field of fields?.optional ?? []) if (row[field] !== undefined && !isFiniteNumber(row[field])) damaged(store, `${field} no es un número`)
+      // Optional money fields may be omitted or explicitly null (e.g. FX fields cleared for MXN spends).
+      for (const field of fields?.optional ?? []) {
+        const value = row[field]
+        if (value !== undefined && value !== null && !isFiniteNumber(value)) damaged(store, `${field} no es un número`)
+      }
     }
   }
 

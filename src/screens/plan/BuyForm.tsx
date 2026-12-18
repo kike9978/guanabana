@@ -18,7 +18,7 @@ import { money, MSI_NONE } from './shared'
 
 export function BuyForm({ data, item, result, onDone }: { data: MoneyData; item: PlanItem; result: ItemResult | undefined; onDone: () => void }) {
   const today = new Date()
-  const liquid = selectable(data.accounts).filter(isLiquid)
+  const liquid = selectable(data.accounts).filter((a) => isLiquid(a) && a.currency === 'MXN')
   const cards = selectable(data.cards, [item.card_id])
   const initialSource = item.payment_method === 'credit_card' && item.card_id ? `card:${item.card_id}` : liquid[0] ? `account:${liquid[0].uuid}` : ''
   const [amount, setAmount] = useState(moneyInput(item.amount))

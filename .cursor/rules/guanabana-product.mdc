@@ -16,7 +16,7 @@ Source of truth: `docs/PLAN.md`. User-facing copy is Spanish (Mexico). Identifie
 - A credit-card expense does not change the bank balance. It raises card debt and lowers Real Available immediately.
 - Loans are liabilities. Only installments due before the next income reduce Real Available. The rest of the schedule drives the projection until the payoff date. Money lent out counts only once received. Paid installments never change.
 - Income rules key off the 1st and 2nd income event, not the calendar month.
-- Everything is MXN. Income is entered already converted. No currency conversion, exchange rates, or day-rate UI.
+- Home money is MXN. Income is entered already converted. Travel mode is the exception: a trip sets dates, a currency, and one editable rate (no live day-rate feed). Foreign cash and card spends convert to MXN for Disponible real as an estimate.
 - Amounts are integer centavos in storage and math. Parse typed text with `parseMoney`, show with `formatMoney`, and list any new money field in `MONEY_FIELDS` (`src/db/moneyFields.ts`).
 - Suggestions, imports, and model output never commit. The user confirms the write.
 - Skip and shortfall copy is neutral. Do not scold a negative remainder.
